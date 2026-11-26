@@ -2,10 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import type { MapPin } from '../types/publicMap'
 import StatePanel from './StatePanel.vue'
+import GuideContent from './GuideContent.vue'
 import FormField from './FormField.vue'
 import { validateGuideValues } from '../api/guideEditing'
 import type { GuideDetail } from '../types/guideEditing'
-import { useGuides } from '../composables/useGuides'
+import type { useGuides } from '../composables/useGuides'
 
 const props = defineProps<{
   mapId: string
@@ -13,13 +14,12 @@ const props = defineProps<{
   pins: MapPin[]
   /** 可以维护这张地图的攻略时给出录入入口，否则只读浏览。 */
   editable: boolean
+  /** 页面持有同一份攻略资源，卡片和侧栏共享读写结果。 */
+  resource: ReturnType<typeof useGuides>
 }>()
-const emit = defineEmits<{ changed: []; focusPin: [pinId: string] }>()
+const emit = defineEmits<{ focusPin: [pinId: string] }>()
 
-const { guides, state, error, busy, actionError, notice, reload, save, remove } = useGuides({
-  mapId: () => props.mapId,
-  onChanged: () => emit('changed'),
-})
+const { guides, state, error, busy, actionError, notice, reload, save, remove } = props.resource
 
 // 面板三态：idle 看列表，creating 新建，editing 修改已有攻略。
 const mode = ref<'idle' | 'creating' | 'editing'>('idle')
@@ -142,13 +142,6 @@ function toggleExpand(guideId: string) {
   expandId.value = expandId.value === guideId ? '' : guideId
 }
 
-/** 由外部（图钉列表的出处链接）请求展开某一篇；正在编辑时先放弃草稿再定位。 */
-function openGuide(guideId: string) {
-  if (mode.value !== 'idle') clearForm()
-  expandId.value = guideId
-}
-
-defineExpose({ openGuide })
 </script>
 
 <template>
@@ -254,17 +247,8 @@ defineExpose({ openGuide })
               <button v-if="editable" type="button" class="button button--secondary guide-item-edit"
                 :aria-label="`编辑攻略：${guide.title}`" @click="startEdit(guide)">编辑</button>
             </div>
-            <div v-if="expandId === guide.id" class="guide-item-body">
-              <p class="guide-body-text">{{ guide.body }}</p>
-              <p v-if="guide.sourceUrl" class="guide-source">
-                <a class="text-link" :href="guide.sourceUrl" target="_blank" rel="noopener noreferrer">{{ guide.sourceUrl }}</a>
-              </p>
-              <p v-if="guide.pins.length" class="guide-pins">
-                <span class="guide-pins-label">提到：</span>
-                <button v-for="link in guide.pins" :key="link.pinId" type="button" class="text-link guide-pin-link"
-                  @click="emit('focusPin', link.pinId)">{{ pinName(link.pinId) }}</button>
-              </p>
-            </div>
+            <GuideContent v-if="expandId === guide.id" class="guide-item-body" :guide="guide" :pins="pins"
+              @focus-pin="emit('focusPin', $event)" />
           </li>
         </ol>
       </template>

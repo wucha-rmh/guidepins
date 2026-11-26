@@ -18,8 +18,8 @@ const { busy, error, notice, download } = useOfflineDownload(() => props.mapId)
 </template>
 
 <style scoped>
-.offline-download-panel { padding: 20px 0; border-top: 1px solid var(--line, #d9dfd5); }
-h2 { margin: 0 0 10px; font-size: 15px; }
-p { font-size: 12px; line-height: 1.7; color: var(--muted, #6a7769); overflow-wrap: anywhere; }
+.offline-download-panel { display: grid; justify-items: start; gap: 12px; padding: 20px 16px; border-top: 1px solid var(--line); }
+h2 { font-size: 15px; font-weight: 500; }
+p { font-size: 12px; line-height: 1.8; color: var(--text-secondary); overflow-wrap: anywhere; }
 .offline-error { color: #a03d29; }
 </style>

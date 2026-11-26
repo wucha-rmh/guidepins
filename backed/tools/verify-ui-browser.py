@@ -1,0 +1,374 @@
+"""在隔离 PostgreSQL、真实后端和生产预览上验证界面调整与单地点逐渐披露。
+
+先在 frontend 执行 npm run build，确认 backed/target 已有当前后端 JAR；需要 Python playwright、
+PostgreSQL 工具和已安装的 Edge、Chrome。不会读取 .env 或连接业务数据库。
+"""
+from pathlib import Path
+import json
+import os
+import shutil
+import struct
+import subprocess
+import time
+import urllib.request
+import uuid
+import argparse
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[2]
+RESULT = ROOT / "backed" / "target" / ("ui-browser-" + uuid.uuid4().hex[:10])
+RESULT.mkdir(parents=True)
+FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+arguments = argparse.ArgumentParser(description="隔离环境中的界面回归；只验证画面时可跳过业务回归")
+arguments.add_argument("--visual-only", action="store_true", help="仅复核三种桌面宽度与地点披露画面")
+visual_only = arguments.parse_args().visual_only
+CITY = "32010000-0000-4000-8000-000000000001"
+BASEMAP = ROOT / "map/江苏省地图数据/城市"
+SOURCE = next((BASEMAP / "320100-南京市").glob("*.pmtiles"))
+
+
+def port():
+    # Windows 为 Python 分配的临时端口可能落入 Node 无法监听的保留段，使用实际服务运行时探测。
+    return int(subprocess.check_output([shutil.which("node"), "-e",
+        'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{process.stdout.write(String(s.address().port));s.close()})'],
+        creationflags=FLAGS, text=True, timeout=10))
+
+
+def run(command, name):
+    with (RESULT / name).open("w", encoding="utf-8") as log:
+        subprocess.run(command, cwd=ROOT, stdout=log, stderr=log, check=True,
+                       timeout=60, creationflags=FLAGS)
+
+
+def wait_ready(url, process):
+    for _ in range(150):
+        if process.poll() is not None:
+            raise RuntimeError(f"测试服务退出：{process.returncode}，详见 {RESULT}")
+        try:
+            with urllib.request.urlopen(url, timeout=1) as response:
+                if response.status == 200:
+                    return
+        except Exception:
+            time.sleep(0.2)
+    raise RuntimeError(f"服务启动超时：{url}")
+
+
+db_port, api_port, web_port = port(), port(), port()
+processes, logs = [], []
+started = False
+try:
+    print(f"验证目录：{RESULT}", flush=True)
+    run(["initdb", "-D", str(RESULT / "pg"), "-A", "trust", "-U", "guidepins_test_owner",
+         "--no-locale", "--encoding=UTF8"], "initdb.log")
+    run(["pg_ctl", "-D", str(RESULT / "pg"), "-l", str(RESULT / "postgres.log"),
+         "-o", f"-h 127.0.0.1 -p {db_port}", "-w", "start"], "start.log")
+    started = True
+    psql = ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", str(db_port),
+            "-U", "guidepins_test_owner"]
+    run(psql + ["-d", "postgres", "-c", "CREATE DATABASE guidepins_backend_test"], "database.log")
+    run(psql + ["-d", "guidepins_backend_test", "-f", str(ROOT / "backed/src/test/resources/postgres/schema.sql")], "schema.log")
+    with SOURCE.open("rb") as file:
+        header = file.read(127)
+    west, south, east, north = [value / 1e7 for value in struct.unpack_from("<iiii", header, 102)]
+    seed = RESULT / "seed.sql"
+    seed.write_text(f"INSERT INTO city(id,code,name,basemap_path,west,south,east,north) VALUES ('{CITY}','320100','南京','/maps/320100.pmtiles',{west},{south},{east},{north});", encoding="utf-8")
+    run(psql + ["-d", "guidepins_backend_test", "-f", str(seed)], "seed.log")
+    env = dict(os.environ, GUIDEPINS_DB_URL=f"jdbc:postgresql://127.0.0.1:{db_port}/guidepins_backend_test",
+               GUIDEPINS_DB_USER="guidepins_app", GUIDEPINS_DB_PASSWORD="",
+               GUIDEPINS_COOKIE_SECURE="false", GUIDEPINS_SERVER_PORT=str(api_port),
+               GUIDEPINS_BASEMAP_ROOT=str(BASEMAP), GUIDEPINS_BACKEND_URL=f"http://127.0.0.1:{api_port}")
+    api_log = (RESULT / "backend.log").open("w", encoding="utf-8"); logs.append(api_log)
+    api = subprocess.Popen(["java", "-jar", str(ROOT / "backed/target/guidepins-backend-0.1.0-SNAPSHOT.jar"),
+                            "--spring.config.import="], cwd=ROOT, env=env, stdout=api_log, stderr=api_log, creationflags=FLAGS)
+    processes.append(api)
+    wait_ready(f"http://127.0.0.1:{api_port}/api/cities", api)
+    # 生产预览也禁用 dotenv；代理只指向本轮临时后端，避免使用开发者本地连接配置。
+    preview_config = RESULT / "preview.config.mjs"
+    preview_config.write_text("export default " + json.dumps({"envDir": False, "preview": {"proxy": {
+        "/api": {"target": f"http://127.0.0.1:{api_port}", "changeOrigin": True},
+        "/maps": {"target": f"http://127.0.0.1:{api_port}", "changeOrigin": True}}}}), encoding="utf-8")
+    web_log = (RESULT / "frontend.log").open("w", encoding="utf-8"); logs.append(web_log)
+    web = subprocess.Popen([shutil.which("node"), str(ROOT / "frontend/node_modules/vite/bin/vite.js"),
+                            "preview", "--config", str(preview_config), "--host", "127.0.0.1", "--port", str(web_port), "--strictPort"],
+                           cwd=ROOT / "frontend", env=env, stdout=web_log, stderr=web_log, creationflags=FLAGS)
+    processes.append(web)
+    origin = f"http://127.0.0.1:{web_port}"
+    wait_ready(origin, web)
+    summary = {"checks": [], "widths": [1100, 1280, 1440], "scriptErrors": []}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="msedge", headless=True)
+        seed_context = browser.new_context()
+        request = seed_context.request
+
+        def write(method, path, data=None):
+            csrf = request.get(origin + "/api/auth/csrf").json()["data"]
+            response = request.fetch(origin + path, method=method, data=data,
+                                     headers={csrf["headerName"]: csrf["token"]})
+            assert response.ok, (response.status, response.text())
+            return response.json()["data"] if response.body() else None
+
+        account = {"email": "ui-review@example.test", "password": "GuidePins-Test-123!"}
+        write("POST", "/api/auth/register", account)
+        write("POST", "/api/auth/login", account)
+        travel = write("POST", f"/api/cities/{CITY}/maps", {"name": "南京沿河慢慢逛", "visibility": "public"})
+        map_id = travel["id"]
+        points = []
+        for name, lon, lat, description in [
+            ("夫子庙", 118.76, 32.02, "从秦淮河畔开始散步，沿着石板路走进老街。傍晚灯亮以后，可以在河边稍作停留。"),
+            ("新街口", 118.80, 32.05, None), ("玄武湖", 118.84, 32.08, "留出一段时间沿湖慢走，看看城墙与水面。")]:
+            points.append(write("POST", f"/api/maps/{map_id}/pins", {"name": name, "description": description, "longitude": lon, "latitude": lat}))
+        guide = write("POST", f"/api/maps/{map_id}/guides", {"title": "南京沿河半日", "body": "先去玄武湖散步，再沿秦淮河走到夫子庙。\n在喜欢的街角停一停，把这半天留给慢慢走。", "sourceUrl": "https://example.test/nanjing"})
+        write("PUT", f"/api/maps/{map_id}/guides/{guide['id']}/pins", {"pinIds": [points[2]["id"], points[0]["id"]]})
+        empty = write("POST", f"/api/cities/{CITY}/maps", {"name": "待出发的地图", "visibility": "public"})
+        map_url = f"{origin}/#/cities/{CITY}/maps/{map_id}"
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        page.on("pageerror", lambda error: summary["scriptErrors"].append(str(error)))
+
+        def check(name):
+            summary["checks"].append(name)
+            print("通过：" + name, flush=True)
+
+        def ready_map(target=map_url):
+            if page.url != target:
+                page.goto(target)
+            # Hash 参数改变不一定重新读取相同地图；外部 API 布置用例后必须显式刷新。
+            page.reload()
+            expect(page.get_by_role("button", name="主城区", exact=True)).to_be_enabled(timeout=30000)
+            expect(page.locator(".basemap-state")).to_have_count(0)
+            expect(page.locator(".map-pin-count")).to_contain_text("处地点")
+            page.wait_for_timeout(700)
+
+        def click_pin(index):
+            # 使用真实画布点击命中图钉，不增加产品测试后门。与 fitBounds 的墨卡托投影一致。
+            import math
+            frame = page.locator(".basemap-canvas").bounding_box()
+            def mercator(pin):
+                return ((pin["longitude"] + 180) / 360,
+                        (1 - math.asinh(math.tan(math.radians(pin["latitude"]))) / math.pi) / 2)
+            coords = [mercator(pin) for pin in points]
+            xs, ys = zip(*coords)
+            size = min((frame["width"] - 192) / (max(xs) - min(xs)),
+                       (frame["height"] - 192) / (max(ys) - min(ys)), 512 * 2 ** 16)
+            x, y = coords[index]
+            page.mouse.click(frame["x"] + frame["width"] / 2 + (x - (min(xs) + max(xs)) / 2) * size,
+                             frame["y"] + frame["height"] / 2 + (y - (min(ys) + max(ys)) / 2) * size - 22)
+            expect(page.locator(".place-card h2")).to_have_text(points[index]["name"])
+
+        def no_overflow():
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
+
+        if not visual_only:
+            page.goto(origin)
+            expect(page.get_by_role("button", name="选择城市", exact=True)).to_be_enabled()
+            assert page.locator(".city-select-button").bounding_box()["height"] == 48
+            page.get_by_role("button", name="选择城市", exact=True).click()
+            expect(page.locator("dialog")).to_be_visible()
+            page.get_by_role("combobox", name="省份").select_option("32")
+            page.get_by_role("combobox", name="城市", exact=True).select_option(CITY)
+            page.get_by_role("button", name="进入地图", exact=True).click()
+            expect(page.get_by_role("button", name="主城区", exact=True)).to_be_enabled(timeout=30000)
+            page.locator(".public-map-card").filter(has_text=travel["name"]).click()
+            expect(page.locator(".map-pin-count")).to_have_text("3 处地点")
+            expect(page.locator(".pin-list")).to_have_count(0)
+            expect(page.locator(".place-card")).to_have_count(0)
+            check("首页选城、公共地图、默认无地点列表和卡片")
+            ready_map()
+            click_pin(0)
+            expect(page.locator(".place-card")).to_have_count(1)
+            expect(page.locator(".place-sources")).to_have_count(0)
+            expect(page.locator(".maplibregl-popup")).to_have_count(0)
+            page.get_by_role("button", name="展开详情", exact=True).click()
+            expect(page.locator(".place-description")).to_have_text(points[0]["description"])
+            page.locator(".place-source").click()
+            expect(page.locator(".place-card .guide-body-text")).to_have_text(guide["body"])
+            assert page.locator(".place-card .guide-source a").get_attribute("href") == guide["sourceUrl"]
+            assert page.locator(".place-card .guide-pin-link").all_text_contents() == ["玄武湖", "夫子庙"]
+            page.get_by_role("button", name="返回地点详情", exact=False).click()
+            expect(page.locator(".place-description")).to_be_visible()
+            click_pin(1)
+            expect(page.get_by_role("button", name="展开详情", exact=True)).to_be_visible()
+            expect(page.locator(".place-description")).to_have_count(0)
+            page.get_by_role("button", name="展开详情", exact=True).click()
+            expect(page.locator(".place-card")).to_contain_text("暂未关联攻略")
+            page.keyboard.press("Escape")
+            expect(page.locator(".place-card")).to_have_count(0)
+            assert page.locator(".maplibregl-canvas").evaluate("el => el === document.activeElement")
+            click_pin(2)
+            frame = page.locator(".basemap-canvas").bounding_box()
+            page.mouse.click(frame["x"] + frame["width"] - 100, frame["y"] + frame["height"] - 100)
+            expect(page.locator(".place-card")).to_have_count(0)
+            check("摘要→详情→攻略→返回、切换复位、空说明、Esc与空白关闭、焦点恢复")
+
+            # 请求失败恢复仍在当前地点卡片内，避免卡片静默为空。
+            page.route("**/guides", lambda route: route.fulfill(status=503, content_type="application/json", body=json.dumps({"code": 503, "message": "攻略暂不可用", "data": None})))
+            ready_map(); click_pin(0)
+            page.get_by_role("button", name="展开详情", exact=True).click(); page.locator(".place-source").click()
+            expect(page.locator(".place-feedback")).to_contain_text("攻略暂不可用")
+            page.unroute("**/guides")
+            page.locator(".place-feedback").get_by_role("button", name="重新加载").click()
+            expect(page.locator(".place-card .guide-body-text")).to_be_visible()
+            check("攻略加载失败与原位重试")
+
+            # 通过真实表单登录，保留登录前地图回跳。
+            page.goto(origin + "/#/auth?redirect=" + f"/cities/{CITY}/maps/{map_id}")
+            expect(page.locator("#account-heading")).to_have_text("登录拾点地图")
+            page.get_by_role("button", name="注册", exact=True).click()
+            expect(page.locator("#account-heading")).to_have_text("创建账号")
+            page.get_by_label("手机号", exact=True).first.check()
+            expect(page.locator("#phone-region")).to_be_visible()
+            page.get_by_label("邮箱", exact=True).first.check()
+            page.get_by_role("button", name="登录", exact=True).first.click()
+            page.locator("#auth-identifier").fill(account["email"])
+            page.locator("#auth-password").fill("incorrect-password")
+            page.locator("form").get_by_role("button", name="登录", exact=True).click()
+            expect(page.locator(".form-error")).to_be_visible()
+            page.locator("#auth-password").fill(account["password"])
+            page.locator("form").get_by_role("button", name="登录", exact=True).click()
+            expect(page.locator("#managed-map-name")).to_have_value(travel["name"], timeout=15000)
+            check("登录注册模式、手机号切换、错误提示、真实登录与地图回跳")
+            ready_map(); click_pin(0)
+            page.get_by_role("button", name="展开详情", exact=True).click()
+            page.get_by_role("button", name="编辑地点", exact=True).click()
+            expect(page.locator(".place-card")).to_have_count(0)
+            expect(page.locator("#pin-editing-name")).to_have_value(points[0]["name"])
+            # 浏览点击不打断编辑草稿。
+            frame = page.locator(".basemap-canvas").bounding_box()
+            page.mouse.click(frame["x"] + frame["width"] - 100, frame["y"] + frame["height"] - 100)
+            expect(page.locator("#pin-editing-name")).to_have_value(points[0]["name"])
+            page.locator("#pin-editing-description").fill(points[0]["description"] + "\n出发前记得看看天气。")
+            page.get_by_role("button", name="保存图钉", exact=True).click()
+            expect(page.locator(".place-card h2")).to_have_text(points[0]["name"], timeout=15000)
+            check("详情进入编辑、草稿保护、保存后恢复当前地点")
+            page.locator(".sidebar-toggle").click()
+            expect(page.locator(".map-sidebar")).to_be_hidden()
+            page.get_by_role("button", name="展开详情", exact=True).click()
+            page.get_by_role("button", name="编辑地点", exact=True).click()
+            expect(page.locator(".map-sidebar")).to_be_visible()
+            assert page.locator("#pin-editing-name").evaluate("el => el === document.activeElement")
+            page.locator(".pin-editing-panel").get_by_role("button", name="取消", exact=True).click()
+            expect(page.locator(".place-card h2")).to_have_text(points[0]["name"])
+            page.get_by_role("button", name="关闭地点详情", exact=True).click()
+            page.get_by_role("button", name="新增图钉", exact=True).click()
+            page.mouse.click(frame["x"] + frame["width"] - 150, frame["y"] + frame["height"] / 2)
+            expect(page.locator("#pin-editing-name")).to_be_visible()
+            page.locator("#pin-editing-name").fill("临时歇脚点")
+            page.get_by_role("button", name="保存图钉", exact=True).click()
+            expect(page.locator(".place-card h2")).to_have_text("临时歇脚点")
+            page.get_by_role("button", name="展开详情", exact=True).click()
+            page.get_by_role("button", name="编辑地点", exact=True).click()
+            page.get_by_role("button", name="删除图钉", exact=True).click()
+            page.locator(".pin-editing-confirm").get_by_role("button", name="确认删除", exact=True).click()
+            expect(page.locator(".map-pin-count")).to_have_text("3 处地点")
+            expect(page.locator(".place-card")).to_have_count(0)
+            check("收起侧栏后编辑自动展开、取消、新增与删除")
+
+            page.locator(".guide-item-edit").click()
+            before = page.locator(".guide-link-name").all_text_contents()
+            page.locator(".guide-link-item").first.get_by_role("button", name="下移 玄武湖", exact=True).click()
+            assert page.locator(".guide-link-name").all_text_contents() == list(reversed(before))
+            page.get_by_role("button", name="保存攻略", exact=True).click()
+            expect(page.locator(".guide-item-title")).to_have_text(guide["title"])
+            page.locator("#managed-map-name").fill("南京沿河慢慢逛 · 已核对")
+            page.get_by_role("button", name="保存名称", exact=True).click()
+            expect(page.locator(".current-map-name")).to_have_text("南京沿河慢慢逛 · 已核对")
+            page.get_by_role("button", name="个人中心", exact=True).click()
+            page.locator(".personal-menu").get_by_role("link", name="我的地图", exact=False).click()
+            expect(page.locator("#new-map-name")).to_be_visible()
+            page.locator(".owned-map-card").filter(has_text="已核对").click()
+            expect(page.locator(".map-pin-count")).to_have_text("3 处地点")
+            page.route("**/offline", lambda route: route.fulfill(status=503, content_type="application/json", body=json.dumps({"code": 503, "message": "测试下载失败", "data": None})))
+            page.get_by_role("button", name="下载离线地图", exact=True).click()
+            expect(page.locator(".offline-error")).to_contain_text("测试下载失败")
+            page.unroute("**/offline")
+            check("攻略站序保存、地图重命名、个人菜单与我的地图、离线下载入口错误反馈")
+
+            # 长文本及 HTML 均以文本显示，卡片在自己的滚动区中阅读。
+            long_name = "玄武湖边的一段很长很长的城市散步记录" * 5
+            long_description = "沿湖慢慢走，停下来看看水面。\n" * 60 + "<script>window.uiInjected=true</script>"
+            third = points[2]
+            write("PATCH", f"/api/maps/{map_id}/pins/{third['id']}", {"name": long_name, "description": long_description, "longitude": third["longitude"], "latitude": third["latitude"]})
+            points[2] = {**third, "name": long_name}
+            ready_map(); click_pin(2)
+            page.get_by_role("button", name="展开详情", exact=True).click()
+            card = page.locator(".place-card").bounding_box(); canvas = page.locator(".basemap-canvas").bounding_box()
+            assert card["y"] >= canvas["y"] and card["y"] + card["height"] <= canvas["y"] + canvas["height"]
+            assert page.locator(".place-card-body").evaluate("el => el.scrollHeight > el.clientHeight")
+            assert page.evaluate("window.uiInjected") is None
+            page.locator(".close-map").click()
+            expect(page.locator(".place-card")).to_have_count(0)
+            page.goto(f"{origin}/#/cities/{CITY}/maps/{empty['id']}")
+            expect(page.locator(".map-empty-note")).to_be_visible()
+            check("长标题、长正文、卡片内部滚动、文本注入、切换与空地图")
+            points[2] = third
+            write("PATCH", f"/api/maps/{map_id}/pins/{third['id']}", {"name": third['name'], "description": third['description'], "longitude": third['longitude'], "latitude": third['latitude']})
+
+            overlap = write("POST", f"/api/maps/{map_id}/pins", {"name": "新街口另一处歇脚点", "description": None,
+                            "longitude": points[1]['longitude'], "latitude": points[1]['latitude']})
+            points.append(overlap)
+            ready_map(); click_pin(1); click_pin(3); click_pin(1)
+            expect(page.locator(".place-card")).to_have_count(1)
+            write("DELETE", f"/api/maps/{map_id}/pins/{overlap['id']}")
+            points.pop()
+            check("完全重叠图钉重复点击轮换，始终只展示一个地点")
+
+            # 在第二个浏览器复核地图点选链路，避免只在开发浏览器中成立。
+            chrome = playwright.chromium.launch(channel="chrome", headless=True)
+            chrome_context = chrome.new_context(viewport={"width": 1280, "height": 900})
+            edge_page = page
+            page = chrome_context.new_page()
+            page.on("pageerror", lambda error: summary["scriptErrors"].append(str(error)))
+            ready_map(); click_pin(0)
+            page.get_by_role("button", name="展开详情", exact=True).click(); page.locator(".place-source").click()
+            expect(page.locator(".place-card .guide-body-text")).to_be_visible()
+            chrome.close(); page = edge_page
+            check("Chrome真实地图点选、详情与攻略阅读")
+
+        # 最后一轮统一截取实际生产页面；此处不再使用模拟数据接口。
+        visual_context = browser.new_context(viewport={"width": 1440, "height": 900})
+        owner_page = page
+        page = visual_context.new_page()
+        page.on("pageerror", lambda error: summary["scriptErrors"].append(str(error)))
+        for width in summary["widths"]:
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(origin); expect(page.locator(".city-select-button")).to_be_enabled(); no_overflow()
+            page.screenshot(animations="disabled", path=str(RESULT / f"首页-{width}.png"))
+            page.goto(origin + "/#/auth"); expect(page.locator("#account-heading")).to_have_text("登录拾点地图"); no_overflow()
+            page.screenshot(animations="disabled", path=str(RESULT / f"认证-{width}.png"))
+            ready_map(); no_overflow(); click_pin(0)
+            page.screenshot(animations="disabled", path=str(RESULT / f"地点摘要-{width}.png"))
+            page.get_by_role("button", name="展开详情", exact=True).click()
+            page.screenshot(animations="disabled", path=str(RESULT / f"地点详情-{width}.png"))
+            page.locator(".place-source").click()
+            page.screenshot(animations="disabled", path=str(RESULT / f"地点攻略-{width}.png"))
+            size_before = page.locator(".basemap-canvas").bounding_box()["width"]
+            page.locator(".sidebar-toggle").click()
+            expect(page.locator(".map-sidebar")).to_be_hidden()
+            page.wait_for_timeout(250)
+            assert page.locator(".basemap-canvas").bounding_box()["width"] > size_before
+            no_overflow()
+        page = owner_page
+        if not visual_only:
+            ready_map(); click_pin(0)
+            page.get_by_role("button", name="个人中心", exact=True).click()
+            page.get_by_role("button", name="退出登录", exact=True).click()
+            expect(page.locator("#managed-map-name")).to_have_count(0)
+            expect(page.locator(".place-card")).to_have_count(0)
+        check("1100/1280/1440布局与画布伸缩" if visual_only else "1100/1280/1440布局、画布伸缩、退出登录清空权限与地点信息")
+        assert not summary["scriptErrors"], summary["scriptErrors"]
+        browser.close()
+    (RESULT / "results.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps(summary, ensure_ascii=False), flush=True)
+
+finally:
+    for process in reversed(processes):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill(); process.wait()
+    for log in logs:
+        log.close()
+    if started:
+        run(["pg_ctl", "-D", str(RESULT / "pg"), "-m", "fast", "-w", "stop"], "stop.log")

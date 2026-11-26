@@ -46,7 +46,7 @@ const canSave = computed(() => editing.value && name.value.trim().length > 0 && 
     </div>
 
     <template v-if="phase === 'idle'">
-      <p class="form-help">在地图上新增地点，或点地点旁的「编辑」调整名称、说明和位置。</p>
+      <p class="form-help">点击图钉展开详情后可编辑地点，也可以在地图上新增。</p>
       <button class="button button--secondary pin-editing-start" type="button" @click="emit('place')">
         <span aria-hidden="true">＋</span>新增图钉
       </button>

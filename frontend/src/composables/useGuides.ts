@@ -1,4 +1,4 @@
-import { ref, shallowRef, watch } from 'vue'
+import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { errorMessage } from '../api/client'
 import { useAuth } from './useAuth'
 import { createGuide, deleteGuide, listGuides, setGuidePins, updateGuide } from '../api/guideEditing'
@@ -62,6 +62,7 @@ export function useGuides({ mapId, onChanged }: Options) {
     notice.value = ''
     void reload()
   }, { immediate: true })
+  onScopeDispose(reset)
 
   /** 保存攻略并重设关联；两步都成功才算保存完成，失败时保留面板里的草稿。 */
   async function save(values: GuideValues, guideId: string | null, pinIds: string[]): Promise<GuideDetail | null> {

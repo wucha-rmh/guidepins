@@ -75,6 +75,17 @@ watch(() => route.fullPath, closePicker)
         <p>{{ personalMaps ? '选择一座城市，查看或创建自己的地图' : '选择城市，打开公共地图，查看沿途地点' }}</p>
         <!-- 步骤只说明已有的访客流程，不暗示路线规划或个人收藏功能。 -->
         <ol class="journey-steps" aria-label="探索方式"><li><span aria-hidden="true">1</span>选择城市</li><li><span aria-hidden="true">2</span>打开公共地图</li><li><span aria-hidden="true">3</span>查看地点</li></ol>
+        <section class="city-directory" aria-labelledby="directory-heading">
+          <h2 id="directory-heading" class="visually-hidden">{{ personalMaps ? '选择城市，查看我的地图' : '选择城市' }}</h2>
+          <button type="button" class="button button--primary city-select-button"
+            :disabled="state === 'loading'" aria-haspopup="dialog" @click="openPicker">
+            {{ state === 'loading' ? '正在加载城市…' : '选择城市' }}
+          </button>
+          <!-- 城市列表加载失败时把原因与重试留在按钮下方，点按钮仍能看到同一个对话框。 -->
+          <p v-if="state === 'error'" class="city-select-error">
+            {{ error }}<button type="button" class="text-link" @click="reload">重试</button>
+          </p>
+        </section>
       </div>
       <!-- 手绘线稿仅作品牌装饰，不承担地理数据展示，也不请求底图资源。 -->
       <div class="journey-art" aria-hidden="true">
@@ -91,17 +102,6 @@ watch(() => route.fullPath, closePicker)
       </div>
     </section>
 
-    <section class="city-directory" aria-labelledby="directory-heading">
-      <h2 id="directory-heading" class="visually-hidden">{{ personalMaps ? '选择城市，查看我的地图' : '选择城市' }}</h2>
-      <button type="button" class="button button--primary city-select-button"
-        :disabled="state === 'loading'" aria-haspopup="dialog" @click="openPicker">
-        {{ state === 'loading' ? '正在加载城市…' : '选择城市' }}
-      </button>
-      <!-- 城市列表加载失败时把原因与重试留在按钮下方，点按钮仍能看到同一个对话框。 -->
-      <p v-if="state === 'error'" class="city-select-error">
-        {{ error }}<button type="button" class="text-link" @click="reload">重试</button>
-      </p>
-    </section>
 
     <footer class="page-footnote"><span>拾点地图<span class="footer-dot" aria-hidden="true">·</span>城市漫游手记</span><span>公共地图，自由浏览</span></footer>
 

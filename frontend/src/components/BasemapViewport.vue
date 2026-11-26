@@ -11,7 +11,7 @@ const props = defineProps<{
   city: City
   /** 当前公共地图的图钉；为空时只显示地市底图。 */
   pins: MapPin[]
-  /** 选中的图钉，与侧栏列表共用同一份状态。 */
+  /** 选中的图钉，与当前地点卡片共用同一份状态。 */
   selectedPinId: string
   /** 编辑中的草稿位置；为空时只显示选中图钉。 */
   draftPin: DraftPoint | null
@@ -68,7 +68,10 @@ watch(() => props.placing, (placing) => basemap?.setPicking(placing))
 function flyToPin(pinId: string) {
   basemap?.flyToPin(pinId)
 }
-defineExpose({ flyToPin })
+function focusCanvas() {
+  container.value?.querySelector('canvas')?.focus({ preventScroll: true })
+}
+defineExpose({ flyToPin, focusCanvas })
 
 onMounted(load)
 watch(() => props.city, load)
@@ -78,6 +81,7 @@ onScopeDispose(() => basemap?.destroy())
 <template>
   <section class="basemap-viewport" :aria-label="`${city.name}底图`" :aria-busy="state === 'loading'">
     <div ref="container" class="basemap-canvas"></div>
+    <slot />
     <div class="map-caption">
       <strong>{{ city.name }}</strong>
       <span v-if="pins.length" class="map-pin-count">{{ pins.length }} 处地点</span>
@@ -96,7 +100,7 @@ onScopeDispose(() => basemap?.destroy())
         :description="state === 'loading' ? '正在读取地图，请稍候。' : error" retry-label="重试加载底图" @retry="load" />
     </div>
     <div v-else class="map-bottom-note" role="status">
-      <span class="map-zoom-label">{{ zoom >= 14 ? '街区视角' : '城市视角' }}</span><span v-if="pins.length">点选编号查看地点</span><span v-else>拖动浏览 · 滚轮缩放</span>
+      <span class="map-zoom-label">{{ zoom >= 14 ? '街区视角' : '城市视角' }}</span><span v-if="pins.length">点选图钉查看地点 · 重叠时重复点选</span><span v-else>拖动浏览 · 滚轮缩放</span>
     </div>
   </section>
 </template>

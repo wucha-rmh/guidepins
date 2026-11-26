@@ -80,7 +80,7 @@ async function submit() {
       <RouterLink class="text-link" :to="returnTo">先随意逛逛 →</RouterLink>
     </section>
     <section class="auth-card" aria-labelledby="account-heading">
-      <h2 id="account-heading">欢迎来到拾点地图</h2>
+      <h2 id="account-heading">{{ state === 'ready' && user ? '当前账号' : registering ? '创建账号' : '登录拾点地图' }}</h2>
       <template v-if="state === 'ready' && user">
         <p class="form-help">当前已登录 {{ user.email || user.phone }}。</p>
         <RouterLink class="button button--primary" :to="returnTo">返回地图</RouterLink>

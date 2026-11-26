@@ -1,4 +1,4 @@
-import { Popup, type GeoJSONSource, type Map, type MapMouseEvent } from 'maplibre-gl'
+import { type GeoJSONSource, type Map, type MapMouseEvent } from 'maplibre-gl'
 import type { Feature, FeatureCollection, Point } from 'geojson'
 import type { MapPin } from '../../types/publicMap'
 
@@ -133,42 +133,6 @@ function draftFeatures(draft: DraftPoint | null): FeatureCollection<Point, { id:
   }
 }
 
-/** 所有地点内容均用文本节点写入，说明中的 HTML 不会被执行。 */
-function popupContent(pin: MapPin, number: number, close: () => void): HTMLElement {
-  const content = document.createElement('div')
-  content.className = 'pin-popup-content'
-  content.setAttribute('role', 'region')
-  content.setAttribute('aria-label', `地点 ${number}：${pin.name}`)
-
-  const label = document.createElement('span')
-  label.className = 'pin-popup-kicker'
-  label.textContent = `地点 ${number}`
-  const name = document.createElement('strong')
-  name.textContent = pin.name
-  const closeButton = document.createElement('button')
-  closeButton.type = 'button'
-  closeButton.className = 'pin-popup-close'
-  closeButton.setAttribute('aria-label', '关闭地点详情')
-  closeButton.textContent = '×'
-  closeButton.addEventListener('click', (event) => {
-    event.stopPropagation()
-    close()
-  })
-  content.append(label, name, closeButton)
-  if (pin.description) {
-    const text = document.createElement('p')
-    text.textContent = pin.description
-    content.append(text)
-  }
-  content.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation()
-      close()
-    }
-  })
-  return content
-}
-
 /** 编号与接口返回的列表顺序一致，不代表路线、距离或推荐排名。 */
 export function createPinOverlay(map: Map, handlers: PinOverlayHandlers): PinOverlay {
   let installed = false
@@ -181,47 +145,19 @@ export function createPinOverlay(map: Map, handlers: PinOverlayHandlers): PinOve
   let suppressClick = false
   // 图片只按编号和状态缓存，切换地图可复用；销毁视口时统一释放。
   const images = new Set<string>()
-  const popup = new Popup({
-    closeButton: false, closeOnClick: false, focusAfterOpen: false,
-    maxWidth: '300px', className: 'pin-popup',
-    offset: {
-      center: [0, -24],
-      top: [0, 0], 'top-left': [0, -8], 'top-right': [0, -8],
-      bottom: [0, -48], 'bottom-left': [0, -40], 'bottom-right': [0, -40],
-      left: [20, -24], right: [-20, -24],
-    },
-  })
-
   function hit(event: MapMouseEvent) {
-    if (!installed) return undefined
+    if (!installed) return []
     const { x, y } = event.point
-    const [feature] = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], { layers: [PIN_LAYER] })
-    return typeof feature?.properties?.id === 'string' ? feature.properties.id : undefined
+    const features = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], { layers: [PIN_LAYER] })
+    const ids = new Set(features.map(feature => feature.properties?.id))
+    // 用地点原始顺序轮换命中的图钉，完全重叠时也能逐个访问，不依赖常驻列表。
+    return pins.filter(pin => ids.has(pin.id)).map(pin => pin.id)
   }
 
   function hitDraft(event: MapMouseEvent) {
     if (!installed || !draft) return false
     const { x, y } = event.point
     return map.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: [DRAFT_LAYER] }).length > 0
-  }
-
-  function closePopup() {
-    handlers.onPinSelect('')
-    // 气泡移除后把键盘焦点还给地图，不让焦点落回页面开头。
-    map.getCanvas().focus({ preventScroll: true })
-  }
-
-  function syncPopup() {
-    if (!installed) return
-    const index = pins.findIndex((item) => item.id === selectedId)
-    const pin = pins[index]
-    if (!pin) {
-      popup.remove()
-      return
-    }
-    popup.setLngLat([pin.longitude, pin.latitude]).setDOMContent(popupContent(pin, index + 1, closePopup))
-    // 已打开时直接换内容，避免重新挂载触发关闭事件或抢走侧栏焦点。
-    if (!popup.isOpen()) popup.addTo(map)
   }
 
   function ensureImages() {
@@ -279,9 +215,10 @@ export function createPinOverlay(map: Map, handlers: PinOverlayHandlers): PinOve
       suppressClick = false
       return
     }
-    const pinId = hit(event)
-    if (pinId) {
-      handlers.onPinSelect(pinId)
+    const candidates = hit(event)
+    if (candidates.length) {
+      const next = (candidates.indexOf(selectedId) + 1) % candidates.length
+      handlers.onPinSelect(candidates[next]!)
       return
     }
     if (picking) {
@@ -313,7 +250,7 @@ export function createPinOverlay(map: Map, handlers: PinOverlayHandlers): PinOve
       map.getCanvas().style.cursor = picking ? 'crosshair' : 'grab'
       return
     }
-    map.getCanvas().style.cursor = hit(event) ? 'pointer' : picking ? 'crosshair' : ''
+    map.getCanvas().style.cursor = hit(event).length ? 'pointer' : picking ? 'crosshair' : ''
   }
 
   function onMouseUp() {
@@ -348,7 +285,6 @@ export function createPinOverlay(map: Map, handlers: PinOverlayHandlers): PinOve
     map.on('mousemove', onMouseMove)
     map.getCanvas().addEventListener('keydown', onKeyDown)
     window.addEventListener('mouseup', onMouseUp)
-    syncPopup()
     cursor()
   }
 
@@ -356,7 +292,6 @@ export function createPinOverlay(map: Map, handlers: PinOverlayHandlers): PinOve
     pins = nextPins
     selectedId = nextSelectedId
     syncSource()
-    syncPopup()
   }
 
   function setDraft(nextDraft: DraftPoint | null) {
@@ -379,7 +314,6 @@ export function createPinOverlay(map: Map, handlers: PinOverlayHandlers): PinOve
     draggingDraft = false
     picking = false
     draft = null
-    popup.remove()
     if (!installed) return
     installed = false
     if (map.getLayer(DRAFT_LAYER)) map.removeLayer(DRAFT_LAYER)

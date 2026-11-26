@@ -1,53 +1,81 @@
 <script setup lang="ts">
-import StatePanel from './StatePanel.vue'
-import type { PublicMapDetail } from '../types/publicMap'
-import type { RemoteState } from '../composables/useRemoteResource'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import GuideContent from './GuideContent.vue'
+import type { MapPin } from '../types/publicMap'
+import type { GuideDetail } from '../types/guideEditing'
+import type { GuidesState } from '../composables/useGuides'
 
-defineProps<{
-  detail: PublicMapDetail | null
-  state: RemoteState
-  error: string
-  selectedPinId: string
-  /** 当前身份可以维护这张地图的图钉时，列表给出编辑入口。 */
-  editable?: boolean
+// 只呈现当前点选的地点；披露层级、选中状态及业务操作由地图页面协调。
+const props = defineProps<{
+  pin: MapPin
+  number: number
+  expanded: boolean
+  guideId: string
+  guides: GuideDetail[]
+  guideState: GuidesState
+  guideError: string
+  pins: MapPin[]
+  editable: boolean
 }>()
-defineEmits<{ retry: []; selectPin: [pinId: string]; editPin: [pinId: string]; openGuide: [guideId: string] }>()
+defineEmits<{
+  close: []; expand: []; collapse: []; editPin: []; openGuide: [guideId: string]
+  back: []; retryGuides: []; focusPin: [pinId: string]
+}>()
+const guide = computed(() => props.guides.find(item => item.id === props.guideId))
+const card = ref<HTMLElement | null>(null)
+onMounted(() => card.value?.focus({ preventScroll: true }))
+// 层级切换后把焦点留在当前内容里；返回详情时回到关联攻略入口。
+watch(() => props.guideId, async (id) => {
+  await nextTick()
+  card.value?.querySelector<HTMLButtonElement>(id ? '.place-back' : '.place-source')?.focus({ preventScroll: true })
+})
+const summary = computed(() => {
+  const text = props.pin.description?.trim().replace(/\s+/g, ' ') ?? ''
+  return text.length > 72 ? `${text.slice(0, 72)}…` : text
+})
 </script>
 
 <template>
-  <section class="map-detail-panel" aria-labelledby="map-detail-heading">
-    <div class="panel-heading"><h2 id="map-detail-heading">沿途地点</h2><span v-if="state === 'ready' && detail" class="panel-count">{{ detail.pins.length }} 处</span></div>
-    <StatePanel v-if="state === 'loading'" kind="loading" title="正在加载地图详情" description="请稍候。" />
-    <StatePanel v-else-if="state === 'error'" kind="error" title="地图详情加载失败"
-      :description="error" @retry="$emit('retry')" />
-    <template v-else-if="detail">
-      <StatePanel v-if="detail.pins.length === 0" kind="empty" title="这张地图暂无图钉"
-        description="有新的地点时，会显示在地图上。" />
-      <template v-else>
-        <p class="panel-description">编号对应地图上的地点，点选可查看详情</p>
-        <ol class="pin-list" aria-label="图钉列表">
-          <li v-for="(pin, index) in detail.pins" :key="pin.id" class="pin-row">
-            <div class="pin-entry">
-              <button type="button" class="pin-item" :class="{ 'pin-item--selected': pin.id === selectedPinId }"
-                :aria-pressed="pin.id === selectedPinId" @click="$emit('selectPin', pin.id)">
-                <span class="pin-index" aria-hidden="true">{{ index + 1 }}</span>
-                <span class="pin-copy">
-                  <span class="pin-name">{{ pin.name }}</span>
-                  <span v-if="pin.description" class="pin-description">{{ pin.description }}</span>
-                </span>
-              </button>
-              <!-- 出处以攻略为单位列出：一个地点被多篇攻略提到时逐条显示，点标题跳到该篇。 -->
-              <p v-if="pin.guides.length" class="pin-guides">
-                <span class="pin-guides-label">出处：</span>
-                <button v-for="guide in pin.guides" :key="guide.id" type="button"
-                  class="text-link pin-guide-link" @click="$emit('openGuide', guide.id)">{{ guide.title }}</button>
-              </p>
-            </div>
-            <button v-if="editable" type="button" class="pin-item-edit"
-              :aria-label="`编辑地点 ${index + 1}：${pin.name}`" @click="$emit('editPin', pin.id)">编辑</button>
-          </li>
-        </ol>
+  <section ref="card" class="place-card" tabindex="-1" aria-labelledby="place-heading" @keydown.esc.stop="$emit('close')">
+    <header class="place-card-heading">
+      <span class="place-number" aria-hidden="true">{{ number }}</span>
+      <div><p class="place-context">当前地点</p><h2 id="place-heading">{{ pin.name }}</h2></div>
+      <button type="button" class="icon-button" aria-label="关闭地点详情" @click="$emit('close')">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+      </button>
+    </header>
+    <div class="place-card-body">
+      <template v-if="guideId">
+        <button type="button" class="text-link place-back" @click="$emit('back')">← 返回地点详情</button>
+        <p v-if="guideState === 'loading'" class="muted" role="status">正在加载攻略…</p>
+        <div v-else-if="guideState === 'error'" class="place-feedback" role="alert">
+          <p>{{ guideError }}</p><button type="button" class="text-link" @click="$emit('retryGuides')">重新加载</button>
+        </div>
+        <template v-else-if="guide">
+          <h3 class="place-guide-title">{{ guide.title }}</h3>
+          <GuideContent :guide="guide" :pins="pins" @focus-pin="$emit('focusPin', $event)" />
+        </template>
+        <p v-else class="muted">这篇攻略已不可用，请返回查看其他出处</p>
       </template>
-    </template>
+      <template v-else-if="expanded">
+        <p v-if="pin.description" class="place-description">{{ pin.description }}</p>
+        <p v-else class="muted">这个地点暂时没有说明</p>
+        <div class="place-sources">
+          <h3>攻略与出处<span>{{ pin.guides.length }} 篇</span></h3>
+          <div v-if="pin.guides.length" class="place-source-list">
+            <button v-for="source in pin.guides" :key="source.id" type="button" class="place-source"
+              @click="$emit('openGuide', source.id)"><span>{{ source.title }}</span><span aria-hidden="true">→</span></button>
+          </div>
+          <p v-else class="muted">暂未关联攻略</p>
+        </div>
+      </template>
+      <p v-else-if="summary" class="place-summary">{{ summary }}</p>
+      <p v-else class="muted">展开查看详情与关联攻略</p>
+    </div>
+    <footer v-if="!guideId" class="place-card-actions">
+      <button type="button" class="button" :class="expanded ? 'button--secondary' : 'button--primary'"
+        :aria-expanded="expanded" @click="expanded ? $emit('collapse') : $emit('expand')">{{ expanded ? '收起详情' : '展开详情' }}</button>
+      <button v-if="expanded && editable" type="button" class="text-link" @click="$emit('editPin')">编辑地点</button>
+    </footer>
   </section>
 </template>

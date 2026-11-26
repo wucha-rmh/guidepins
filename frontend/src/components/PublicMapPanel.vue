@@ -17,7 +17,6 @@ defineEmits<{ retry: [] }>()
 
 <template>
   <section class="public-map-panel" aria-labelledby="public-maps-heading">
-    <span class="section-kicker">CITY GUIDES</span>
     <div class="panel-heading">
       <h2 id="public-maps-heading">公共地图</h2>
       <span v-if="state === 'ready'" class="panel-count">{{ maps.length }} 张</span>
