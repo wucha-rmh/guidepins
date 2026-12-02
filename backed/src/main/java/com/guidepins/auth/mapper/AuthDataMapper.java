@@ -13,4 +13,7 @@ public interface AuthDataMapper {
     Optional<Account> findActiveSession(String tokenHash, Instant now);
     void deleteSession(String tokenHash);
     int deleteExpiredSessions(Instant now);
+    /** 锁定当前账号，串行处理同一账号的头像替换。 */
+    Optional<Account> lockAccount(UUID userId);
+    Account updateAvatar(UUID userId, String path);
 }

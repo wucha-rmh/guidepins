@@ -48,4 +48,17 @@
     <delete id="deleteExpiredSessions">
         DELETE FROM public.auth_session WHERE expires_at &lt;= #{now}
     </delete>
+    <!-- 文件先写完再更新引用；行锁使并发替换按顺序提交，避免清理正在使用的头像。 -->
+    <select id="lockAccount" resultMap="account">
+        SELECT id, email, phone, password_hash, role, avatar_path, status, created_at
+        FROM public.user_account
+        WHERE id = #{userId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler} AND status = 1
+        FOR UPDATE
+    </select>
+
+    <select id="updateAvatar" resultMap="account" affectData="true" flushCache="true">
+        UPDATE public.user_account SET avatar_path = #{path}
+        WHERE id = #{userId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler} AND status = 1
+        RETURNING id, email, phone, password_hash, role, avatar_path, status, created_at
+    </select>
 </mapper>

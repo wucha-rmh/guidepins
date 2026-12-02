@@ -1,0 +1,14 @@
+/* 面板锚定首页入口；空间不足向上展开，不遮罩、不锁定页面。 */
+.city-picker { position: relative; display: inline-block; }
+.city-select-button svg { width: 18px; height: 18px; margin-left: 8px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.city-picker-panel { position: absolute; z-index: 15; top: calc(100% + 8px); left: 0; display: flex; flex-direction: column; gap: 12px; width: 400px; max-width: calc(100vw - 48px); padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 8px 24px rgb(35 42 36 / 10%); }
+.city-picker-panel--above { top: auto; bottom: calc(100% + 8px); }
+.city-picker-head { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: 16px; }
+.city-picker-head h2 { font-family: inherit; font-size: 1rem; font-weight: 500; line-height: 1.5; }
+.city-picker-panel .text-link { padding: 0; border: 0; background: transparent; }
+.city-picker-province { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; flex: 1; min-width: 0; gap: 12px; color: var(--text-secondary); font-size: .875rem; }
+.city-picker-province select { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--control-line); border-radius: 8px; color: var(--text); background: var(--paper); }
+.city-choice-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px; margin: -4px; }
+.city-choice { min-height: 36px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: transparent; font-size: .875rem; line-height: 1.6; overflow-wrap: anywhere; }
+.city-choice:hover { color: var(--accent); border-color: var(--control-line); background: var(--accent-soft); }
+.city-picker-feedback { display: grid; justify-items: start; gap: 12px; overflow-y: auto; color: #8b352a; font-size: .875rem; line-height: 1.7; }

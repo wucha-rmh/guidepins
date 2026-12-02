@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, type RouteLocationRaw } from 'vue-router'
 import { useAuth } from '../composables/useAuth'
+import AccountAvatar from './AccountAvatar.vue'
+import AvatarEditor from './AvatarEditor.vue'
 import './AccountMenu.css'
 
 type MenuItem = { id: string; label: string; to: RouteLocationRaw }
@@ -15,7 +17,6 @@ const trigger = ref<HTMLButtonElement | null>(null)
 const open = ref(false)
 const signedIn = computed(() => state.value === 'ready' && user.value !== null)
 const identity = computed(() => signedIn.value ? user.value?.email || user.value?.phone : '')
-const initial = computed(() => signedIn.value && user.value?.email ? user.value.email.charAt(0).toUpperCase() : '')
 
 // 菜单只集中列出现有个人功能；后续功能在此加入入口，无需继续扩充全站导航模板。
 const items = computed<MenuItem[]>(() => {
@@ -87,8 +88,7 @@ onBeforeUnmount(() => {
     <button ref="trigger" class="personal-center-trigger" :class="{ 'personal-center-trigger--signed-in': signedIn }"
       type="button" aria-label="个人中心" title="个人中心" :aria-expanded="open" aria-controls="personal-center-panel"
       @click="open = !open" @keydown.down.prevent="focusFirst">
-      <span v-if="initial" aria-hidden="true">{{ initial }}</span>
-      <svg v-else viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.5" /><path d="M5 20v-2a7 7 0 0 1 14 0v2" /></svg>
+      <AccountAvatar :account="signedIn ? user : null" />
       <span v-if="signedIn" class="personal-center-status" aria-hidden="true"></span>
     </button>
     <section v-if="open" id="personal-center-panel" class="personal-menu" aria-label="个人中心菜单">
@@ -100,6 +100,7 @@ onBeforeUnmount(() => {
         <p v-else-if="state === 'error'" class="personal-menu-note">{{ error }}</p>
         <p v-else class="personal-menu-note">登录后，留一份自己的城市手记。</p>
       </div>
+      <AvatarEditor v-if="signedIn" />
       <!-- 使用普通链接和按钮的原生 Tab 顺序，保留链接打开方式与键盘操作。 -->
       <ul v-if="items.length" class="personal-menu-list">
         <li v-for="item in items" :key="item.id">

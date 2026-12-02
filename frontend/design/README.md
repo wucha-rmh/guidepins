@@ -3,7 +3,7 @@
 用户于 2026-11-26 确认采用蓝灰车头版本。使用内置 `image_gen` 生成，没有使用 CLI/API 回退。
 
 - 原始生成图：[metro-station-generated.png](metro-station-generated.png)，1254 × 1254，保留供追溯。
-- 地图纹理：[metro-station.png](../src/assets/metro-station.png)，64 × 64 PNG，6,896 字节。
+- 地图纹理：[metro-station.png](../src/assets/icons/metro-station.png)，64 × 64 PNG，6,896 字节。
 - 纹理仅取原图 `(193,194,868,868)` 的图标区域，绘制到 64 × 64 画布，圆角半径 11px，去掉预览留白；保留白色底板、车窗与蓝灰边框，没有重新设计或换用字母图标。
 - 网站与离线文件共用纹理并内联加载。以 `pixelRatio: 2` 注册，z12 约 18px、z14 约 22px、z16 后约 24px。
 

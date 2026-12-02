@@ -30,3 +30,10 @@ export async function logoutAccount() {
   const result = await apiRequest('/api/auth/logout', { method: 'POST' })
   if (result !== null) throw new Error('退出响应格式有误，请重新确认登录状态。')
 }
+
+/** 上传当前账号的头像，响应仍使用已有身份契约。 */
+export async function uploadAvatar(file: File, signal: AbortSignal) {
+  const body = new FormData()
+  body.append('file', file)
+  return identity(await apiRequest('/api/auth/avatar', { method: 'POST', body, signal }))
+}

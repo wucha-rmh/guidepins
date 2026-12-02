@@ -13,6 +13,7 @@ import time
 import urllib.request
 import uuid
 import argparse
+import base64
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,10 +74,22 @@ try:
     seed = RESULT / "seed.sql"
     seed.write_text(f"INSERT INTO city(id,code,name,basemap_path,west,south,east,north) VALUES ('{CITY}','320100','南京','/maps/320100.pmtiles',{west},{south},{east},{north});", encoding="utf-8")
     run(psql + ["-d", "guidepins_backend_test", "-f", str(seed)], "seed.log")
+    # 目录使用本机已有的真实 13 城市底图；地点与账号仍为临时测试样例。
+    for directory in BASEMAP.iterdir():
+        code = directory.name.split("-")[0]
+        archive = next(directory.glob("*.pmtiles"), None) if directory.is_dir() else None
+        if not code.isdigit() or len(code) != 6 or code == "320100" or not archive:
+            continue
+        with archive.open("rb") as source:
+            bounds = [value / 1e7 for value in struct.unpack_from("<iiii", source.read(127), 102)]
+        name = directory.name.split("-", 1)[1].removesuffix("市").replace("'", "''")
+        seed.write_text(f"INSERT INTO city(id,code,name,basemap_path,west,south,east,north) VALUES ('{code}00-0000-4000-8000-000000000001','{code}','{name}','/maps/{code}.pmtiles',{','.join(map(str, bounds))});", encoding="utf-8")
+        run(psql + ["-d", "guidepins_backend_test", "-f", str(seed)], f"seed-{code}.log")
     env = dict(os.environ, GUIDEPINS_DB_URL=f"jdbc:postgresql://127.0.0.1:{db_port}/guidepins_backend_test",
                GUIDEPINS_DB_USER="guidepins_app", GUIDEPINS_DB_PASSWORD="",
                GUIDEPINS_COOKIE_SECURE="false", GUIDEPINS_SERVER_PORT=str(api_port),
-               GUIDEPINS_BASEMAP_ROOT=str(BASEMAP), GUIDEPINS_BACKEND_URL=f"http://127.0.0.1:{api_port}")
+               GUIDEPINS_BASEMAP_ROOT=str(BASEMAP), GUIDEPINS_BACKEND_URL=f"http://127.0.0.1:{api_port}",
+               GUIDEPINS_AVATAR_ROOT=str(RESULT / "avatars"))
     api_log = (RESULT / "backend.log").open("w", encoding="utf-8"); logs.append(api_log)
     api = subprocess.Popen(["java", "-jar", str(ROOT / "backed/target/guidepins-backend-0.1.0-SNAPSHOT.jar"),
                             "--spring.config.import="], cwd=ROOT, env=env, stdout=api_log, stderr=api_log, creationflags=FLAGS)
@@ -136,6 +149,8 @@ try:
             page.reload()
             expect(page.get_by_role("button", name="主城区", exact=True)).to_be_enabled(timeout=30000)
             expect(page.locator(".basemap-state")).to_have_count(0)
+            expect(page.locator(".map-bottom-note")).to_have_count(0)
+            expect(page.locator(".maplibregl-ctrl-attrib")).to_be_visible()
             expect(page.locator(".map-pin-count")).to_contain_text("处地点")
             page.wait_for_timeout(700)
 
@@ -163,10 +178,9 @@ try:
             expect(page.get_by_role("button", name="选择城市", exact=True)).to_be_enabled()
             assert page.locator(".city-select-button").bounding_box()["height"] == 48
             page.get_by_role("button", name="选择城市", exact=True).click()
-            expect(page.locator("dialog")).to_be_visible()
+            expect(page.locator("#city-picker-panel")).to_be_visible()
             page.get_by_role("combobox", name="省份").select_option("32")
-            page.get_by_role("combobox", name="城市", exact=True).select_option(CITY)
-            page.get_by_role("button", name="进入地图", exact=True).click()
+            page.locator(".city-choice").filter(has_text="南京").click()
             expect(page.get_by_role("button", name="主城区", exact=True)).to_be_enabled(timeout=30000)
             page.locator(".public-map-card").filter(has_text=travel["name"]).click()
             expect(page.locator(".map-pin-count")).to_have_text("3 处地点")
@@ -324,6 +338,105 @@ try:
             chrome.close(); page = edge_page
             check("Chrome真实地图点选、详情与攻略阅读")
 
+        if not visual_only:
+            # 使用浏览器画布生成测试照片，验证预览与真实上传，不写入用户账号。
+            data_url = page.evaluate('''() => {
+                const c = document.createElement('canvas'); c.width = 640; c.height = 400;
+                const x = c.getContext('2d'); x.fillStyle = '#e3e7e5'; x.fillRect(0,0,640,400);
+                x.fillStyle = '#4b6474'; x.beginPath(); x.arc(320,200,150,0,Math.PI*2); x.fill();
+                x.fillStyle = '#fffefa'; x.font = '500 160px Microsoft YaHei'; x.textAlign='center'; x.textBaseline='middle'; x.fillText('拾',320,205);
+                return c.toDataURL('image/png'); }''')
+            image_bytes = base64.b64decode(data_url.split(',')[1])
+            image_file = {"name": "城市头像.png", "mimeType": "image/png", "buffer": image_bytes}
+            page.goto(origin)
+            expect(page.locator('.personal-center-trigger--signed-in')).to_be_visible()
+            page.get_by_role("button", name="个人中心", exact=True).click()
+            page.get_by_label("选择头像文件").set_input_files(image_file)
+            expect(page.locator(".avatar-preview > img")).to_be_visible()
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+            page.wait_for_timeout(300)
+            expect(page.locator(".avatar-preview > img")).to_be_visible()
+            page.get_by_role("button", name="保存头像", exact=True).click()
+            expect(page.locator(".avatar-editor .form-success")).to_contain_text("头像已保存")
+            expect(page.locator(".personal-center-trigger img")).to_be_visible()
+            assert page.locator(".personal-center-trigger img").evaluate("el => el.complete && el.naturalWidth === 256")
+            first_key = request.get(origin + "/api/auth/me").json()["data"]["avatarPath"]
+            assert (RESULT / "avatars" / first_key).is_file()
+            page.reload()
+            expect(page.locator(".personal-center-trigger img")).to_be_visible()
+            page.get_by_role("button", name="个人中心", exact=True).click()
+            page.get_by_label("选择头像文件").set_input_files(image_file)
+            expect(page.locator(".avatar-preview > img")).to_be_visible()
+            page.route("**/api/auth/avatar", lambda route: route.fulfill(status=503, content_type="application/json",
+                body=json.dumps({"code": 503, "message": "测试头像保存失败", "data": None})))
+            page.get_by_role("button", name="保存头像", exact=True).click()
+            expect(page.locator(".avatar-editor .form-error")).to_contain_text("测试头像保存失败")
+            assert request.get(origin + "/api/auth/me").json()["data"]["avatarPath"] == first_key
+            expect(page.locator(".avatar-preview > img")).to_be_visible()
+            page.unroute("**/api/auth/avatar")
+            page.get_by_role("button", name="保存头像", exact=True).click()
+            expect(page.locator(".avatar-editor .form-success")).to_contain_text("头像已保存")
+            second_key = request.get(origin + "/api/auth/me").json()["data"]["avatarPath"]
+            assert first_key != second_key and not (RESULT / "avatars" / first_key).exists()
+            assert len(list((RESULT / "avatars").glob("*.png"))) == 1
+            check("头像预览、文件选择器焦点复核、真实保存、刷新读取、失败保留旧图和替换清理")
+
+            csrf = request.get(origin + "/api/auth/csrf").json()["data"]
+            oversized = request.post(origin + "/api/auth/avatar", headers={csrf['headerName']: csrf['token']},
+                multipart={"file": {"name": "large.png", "mimeType": "image/png", "buffer": bytes(5 * 1024 * 1024 + 1)}})
+            assert oversized.status == 413 and oversized.json()["code"] == 413
+            page.get_by_label("选择头像文件").set_input_files({"name": "wrong.txt", "mimeType": "text/plain", "buffer": b"invalid"})
+            expect(page.locator(".avatar-editor .form-error")).to_contain_text("JPEG")
+            page.get_by_label("选择头像文件").set_input_files(image_file)
+            expect(page.locator(".avatar-preview > img")).to_be_visible()
+            held = []
+            page.route("**/api/auth/avatar", lambda route: held.append(route))
+            page.get_by_role("button", name="保存头像", exact=True).click()
+            expect(page.get_by_role("button", name="正在保存…", exact=True)).to_be_disabled()
+            for _ in range(100):
+                if held:
+                    break
+                page.wait_for_timeout(50)
+            assert held
+            page.get_by_role("button", name="退出登录", exact=True).click()
+            held.pop().fulfill(status=200, content_type="application/json", body=json.dumps({"code": 200, "message": "操作成功", "data": request.get(origin + '/api/auth/me').json()['data']}))
+            page.unroute("**/api/auth/avatar")
+            expect(page.locator(".personal-center-trigger img")).to_have_count(0)
+            other = {"email": "avatar-other@example.test", "password": account['password']}
+            write("POST", "/api/auth/register", other)
+            page.goto(origin + "/#/auth")
+            page.locator("#auth-identifier").fill(other['email']); page.locator("#auth-password").fill(other['password'])
+            page.locator("form").get_by_role("button", name="登录", exact=True).click()
+            expect(page.locator(".city-select-button")).to_be_visible()
+            page.get_by_role("button", name="个人中心", exact=True).click()
+            expect(page.locator(".personal-menu-identity")).to_have_text(other['email'])
+            expect(page.locator(".personal-center-trigger img")).to_have_count(0)
+            page.get_by_label("选择头像文件").set_input_files(image_file)
+            expect(page.locator(".avatar-preview > img")).to_be_visible()
+            page.locator(".avatar-editor").get_by_role("button", name="取消", exact=True).click()
+            expect(page.locator(".avatar-preview > img")).to_have_count(0)
+            check("真实HTTP上传超限、错误文件提示、退出丢弃迟到结果、切换账号及取消预览")
+
+            page.goto(origin)
+            page.route("**/api/cities", lambda route: route.fulfill(status=503, content_type="application/json", body=json.dumps({"code": 503, "message": "测试城市失败", "data": None})))
+            page.reload(); page.locator(".city-select-button").click()
+            expect(page.locator(".city-picker-feedback")).to_contain_text("测试城市失败")
+            page.unroute("**/api/cities")
+            page.get_by_role("button", name="重新加载", exact=True).click()
+            expect(page.locator(".city-picker-province select")).to_be_visible()
+            page.locator(".city-picker-province select").select_option('32')
+            expect(page.locator(".city-choice")).to_have_count(13)
+            page.keyboard.press('Escape')
+            assert page.locator('.city-select-button').evaluate('el => el === document.activeElement')
+            page.route("**/api/cities", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"code": 200, "message": "查询成功", "data": []})))
+            page.reload(); page.locator(".city-select-button").click()
+            expect(page.locator("#city-picker-panel")).to_contain_text("暂无可选城市")
+            page.unroute("**/api/cities")
+            page.goto(origin + '/#/?tab=mine'); page.reload(); page.locator('.city-select-button').click()
+            page.locator('.city-choice').filter(has_text='南京').click()
+            expect(page.locator('#new-map-name')).to_be_visible()
+            check("选城13市、错误重试、空目录、Escape焦点恢复及我的地图跳转")
+
         # 最后一轮统一截取实际生产页面；此处不再使用模拟数据接口。
         visual_context = browser.new_context(viewport={"width": 1440, "height": 900})
         owner_page = page
@@ -333,6 +446,17 @@ try:
             page.set_viewport_size({"width": width, "height": 900})
             page.goto(origin); expect(page.locator(".city-select-button")).to_be_enabled(); no_overflow()
             page.screenshot(animations="disabled", path=str(RESULT / f"首页-{width}.png"))
+            page.locator('.city-select-button').click()
+            expect(page.locator('#city-picker-panel')).to_be_visible()
+            panel_box = page.locator('#city-picker-panel').bounding_box()
+            trigger_box = page.locator('.city-select-button').bounding_box()
+            assert abs(panel_box['x'] - trigger_box['x']) <= 1
+            assert panel_box['y'] >= trigger_box['y'] + trigger_box['height']
+            assert panel_box['y'] >= 0 and panel_box['y'] + panel_box['height'] <= 900
+            assert not page.locator('dialog').count()
+            no_overflow()
+            page.screenshot(animations="disabled", path=str(RESULT / f"选城-{width}.png"))
+            page.keyboard.press('Escape')
             page.goto(origin + "/#/auth"); expect(page.locator("#account-heading")).to_have_text("登录拾点地图"); no_overflow()
             page.screenshot(animations="disabled", path=str(RESULT / f"认证-{width}.png"))
             ready_map(); no_overflow(); click_pin(0)
@@ -349,6 +473,25 @@ try:
             no_overflow()
         page = owner_page
         if not visual_only:
+            # 使用最初账号的会话截取真实头像菜单，不改变当前页面的另一个账号。
+            avatar_context = browser.new_context(storage_state=seed_context.storage_state(), viewport={"width": 1440, "height": 900})
+            avatar_page = avatar_context.new_page(); avatar_page.goto(origin)
+            expect(avatar_page.locator('.personal-center-trigger img')).to_be_visible()
+            avatar_page.get_by_role('button', name='个人中心', exact=True).click()
+            avatar_page.screenshot(animations="disabled", path=str(RESULT / '头像-已保存.png'))
+            avatar_page.get_by_label('选择头像文件').set_input_files(image_file)
+            expect(avatar_page.locator('.avatar-preview > img')).to_be_visible()
+            avatar_page.screenshot(animations="disabled", path=str(RESULT / '头像-预览.png'))
+            avatar_context.close()
+            expected_image = request.get(origin + '/api/auth/avatar').body()
+            api.terminate(); api.wait(timeout=15)
+            api = subprocess.Popen(['java', '-jar', str(ROOT / 'backed/target/guidepins-backend-0.1.0-SNAPSHOT.jar'), '--spring.config.import='],
+                cwd=ROOT, env=env, stdout=api_log, stderr=api_log, creationflags=FLAGS)
+            processes.append(api)
+            wait_ready(f'http://127.0.0.1:{api_port}/api/cities', api)
+            reopened = request.get(origin + '/api/auth/avatar')
+            assert reopened.ok and reopened.body() == expected_image
+            check('后端进程重启后头像文件与数据库引用仍可读取')
             ready_map(); click_pin(0)
             page.get_by_role("button", name="个人中心", exact=True).click()
             page.get_by_role("button", name="退出登录", exact=True).click()

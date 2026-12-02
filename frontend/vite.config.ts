@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [vue()],
-    server: { port: 5173, strictPort: true, proxy },
-    preview: { port: 4173, strictPort: true, proxy },
+    server: { port: 15173, strictPort: true, proxy },
+    preview: { port: 14173, strictPort: true, proxy },
   }
 })

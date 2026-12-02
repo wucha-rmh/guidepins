@@ -17,4 +17,6 @@ public interface AuthSqlMapper {
     AccountRow selectActiveSession(@Param("tokenHash") String tokenHash, @Param("now") Instant now);
     int deleteSession(@Param("tokenHash") String tokenHash);
     int deleteExpiredSessions(@Param("now") Instant now);
+    AccountRow lockAccount(@Param("userId") UUID userId);
+    AccountRow updateAvatar(@Param("userId") UUID userId, @Param("path") String path);
 }

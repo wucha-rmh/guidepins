@@ -50,6 +50,18 @@ public class MyBatisAuthMapper implements AuthDataMapper {
         return sql.deleteExpiredSessions(now);
     }
 
+    @Override
+    public Optional<Account> lockAccount(UUID userId) {
+        return Optional.ofNullable(sql.lockAccount(userId)).map(MyBatisAuthMapper::account);
+    }
+
+    @Override
+    public Account updateAvatar(UUID userId, String path) {
+        var row = sql.updateAvatar(userId, path);
+        if (row == null) throw new ApiException(HttpStatus.UNAUTHORIZED, "账号不可用");
+        return account(row);
+    }
+
     private static Account account(AccountRow row) {
         return new Account(row.getId(), row.getEmail(), row.getPhone(), row.getPasswordHash(), row.getRole(),
                 row.getAvatarPath(), row.getStatus(), row.getCreatedAt());

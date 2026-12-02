@@ -27,7 +27,6 @@ const emit = defineEmits<{
 const container = ref<HTMLElement | null>(null)
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const error = ref('')
-const zoom = ref(0)
 let basemap: ReturnType<typeof createBasemap> | undefined
 
 function load() {
@@ -40,7 +39,6 @@ function load() {
     basemap = createBasemap(container.value, props.city, {
       ready: () => { state.value = 'ready' },
       failed: (message) => { error.value = message; state.value = 'error' },
-      moved: (value) => { zoom.value = value },
       pinSelected: (pinId) => emit('selectPin', pinId),
       mapPicked: (point) => emit('pick', point),
       draftMoved: (point) => emit('moveDraft', point),
@@ -98,9 +96,6 @@ onScopeDispose(() => basemap?.destroy())
     <div v-if="state !== 'ready'" class="basemap-state">
       <StatePanel :kind="state" :title="state === 'loading' ? '正在加载底图' : '底图加载失败'"
         :description="state === 'loading' ? '正在读取地图，请稍候。' : error" retry-label="重试加载底图" @retry="load" />
-    </div>
-    <div v-else class="map-bottom-note" role="status">
-      <span class="map-zoom-label">{{ zoom >= 14 ? '街区视角' : '城市视角' }}</span><span v-if="pins.length">点选图钉查看地点 · 重叠时重复点选</span><span v-else>拖动浏览 · 滚轮缩放</span>
     </div>
   </section>
 </template>

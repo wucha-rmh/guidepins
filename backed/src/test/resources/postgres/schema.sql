@@ -147,6 +147,8 @@ CREATE ROLE guidepins_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 GRANT USAGE ON SCHEMA public TO guidepins_app;
 GRANT SELECT ON public.city, public.user_account, public.auth_session, public.travel_map, public.map_pin TO guidepins_app;
 GRANT INSERT (email, phone, password_hash) ON public.user_account TO guidepins_app;
+-- 头像复用已有字段；测试账号仅增加这一列的更新权限，不放开角色或密码改写。
+GRANT UPDATE (avatar_path) ON public.user_account TO guidepins_app;
 GRANT INSERT (token_hash, user_id, created_at, expires_at), DELETE ON public.auth_session TO guidepins_app;
 GRANT INSERT (city_id, owner_id, name, visibility), UPDATE (name, visibility, updated_at)
     ON public.travel_map TO guidepins_app;

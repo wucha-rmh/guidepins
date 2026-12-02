@@ -39,7 +39,8 @@ async function restore() {
   const version = ++generation
   const controller = new AbortController()
   restoring = controller
-  state.value = 'loading'
+  // 健康会话的后台复核不卸载个人菜单；文件选择器返回时也会触发窗口 focus。
+  if (state.value !== 'ready' || !user.value) state.value = 'loading'
   error.value = ''
   pendingRestore = (async () => {
     try {
@@ -97,5 +98,12 @@ async function logout() {
 
 export function useAuth() {
   return { user: readonly(user), state: readonly(state), busy: readonly(busy), error: readonly(error),
-    notice: readonly(notice), restore, login, logout, handleAuthError }
+    notice: readonly(notice), restore, login, logout, handleAuthError, applyAccount }
+}
+
+/** 仅接受当前账号的写入结果，并阻止更早的会话复核覆盖新头像。 */
+function applyAccount(account: AccountIdentity) {
+  if (state.value !== 'ready' || user.value?.id !== account.id) return
+  cancelRestore()
+  user.value = account
 }

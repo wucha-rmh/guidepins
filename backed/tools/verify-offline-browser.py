@@ -125,11 +125,9 @@ try:
         page.screenshot(path=str(RESULT / "地铁-网站街区.png"))
         for _ in range(2):
             page.locator(".maplibregl-ctrl-zoom-out").click(); page.wait_for_timeout(450); page.wait_for_load_state("networkidle")
-        expect(page.locator(".map-zoom-label")).to_have_text("城市视角")
         page.screenshot(path=str(RESULT / "地铁-网站城市.png"))
         for _ in range(4):
             page.locator(".maplibregl-ctrl-zoom-in").click(); page.wait_for_timeout(450); page.wait_for_load_state("networkidle")
-        expect(page.locator(".map-zoom-label")).to_have_text("街区视角")
         page.screenshot(path=str(RESULT / "地铁-网站近景.png"))
         assert not online_errors, online_errors
         expect(page.locator(".basemap-state")).to_have_count(0)

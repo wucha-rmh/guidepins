@@ -6,7 +6,7 @@ interface RequestOptions {
   signal?: AbortSignal
 }
 
-/** 同源 JSON 请求；整个操作（含 CSRF）共用超时，写操作不自动重放。 */
+/** 同源请求；JSON 与表单上传共用 CSRF、取消和超时，写操作不自动重放。 */
 export async function apiRequest(path: string, options: RequestOptions = {}): Promise<unknown> {
   const controller = new AbortController()
   const abort = () => controller.abort()
@@ -24,11 +24,12 @@ export async function apiRequest(path: string, options: RequestOptions = {}): Pr
         typeof csrf.headerName !== 'string' || !/^X-[A-Za-z0-9-]+$/i.test(csrf.headerName) ||
         typeof csrf.token !== 'string' || !csrf.token) throw new Error('请求令牌格式有误，请重试。')
       headers[csrf.headerName] = csrf.token
-      if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+      if (options.body !== undefined && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json'
     }
     const response = await fetch(path, {
       method: options.method ?? 'GET', credentials: 'same-origin', headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      // multipart 的 boundary 由浏览器生成，不能手工设置 Content-Type。
+      body: options.body instanceof FormData ? options.body : options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: controller.signal,
     })
     return await readApiResponse(response, `请求失败（HTTP ${response.status}），请重试。`)

@@ -17,6 +17,10 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
 mybatis-plus:
   # 业务读写 SQL 均放在对应模块的 Mapper XML 中。
   mapper-locations: classpath*:/mapper/**/*.xml
@@ -31,6 +35,9 @@ mybatis-plus:
       # BaseMapper 不自动生成 UUID；当前写接口在 XML 中省略主键并使用 RETURNING 回填。
       id-type: input
 guidepins:
+  avatar:
+    # 上传文件属于运行数据；部署时配置持久化目录的绝对路径。
+    root: ${GUIDEPINS_AVATAR_ROOT:./storage/avatars}
   auth:
     # 正式环境必须保持 true；本地 HTTP 调试在 .env 中显式设置 false。
     cookie-secure: ${GUIDEPINS_COOKIE_SECURE:true}

@@ -20,7 +20,6 @@ setWorkerUrl(workerUrl)
 interface BasemapEvents {
   ready: () => void
   failed: (message: string) => void
-  moved: (zoom: number) => void
   /** 点击图钉或被点击空白处清空选中时回调，空串表示清空。 */
   pinSelected: (pinId: string) => void
   /** 放置模式下点选空白处，回传该处坐标。 */
@@ -120,9 +119,6 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
     timeout = undefined
     if (!disposed && !failed) events.ready()
   })
-  map.on('moveend', () => { if (!disposed) events.moved(map.getZoom()) })
-  // 缩放动画与滚轮过程中也刷新级别读数，避免动画结束时停在中间值。
-  map.on('zoom', () => { if (!disposed) events.moved(map.getZoom()) })
   map.on('webglcontextlost', () => fail('地图绘制已中断，请重试加载底图。'))
   // 图钉图层要等样式加载完成才能添加；此前收到的图钉由 overlay 自行保存。
   const pinOverlay = createPinOverlay(map, {
@@ -153,7 +149,6 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
   map.addControl(new ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left')
   resizeObserver.observe(container)
   watchLoading()
-  events.moved(map.getZoom())
 
   let currentPins: MapPin[] = []
   return {

@@ -1,5 +1,5 @@
 import type { Map } from 'maplibre-gl'
-import iconUrl from '../../assets/metro-station.png?inline'
+import iconUrl from '../../assets/icons/metro-station.png?inline'
 
 export const METRO_STATION_ICON = 'metro-station'
 let decoded: Promise<HTMLImageElement> | undefined
