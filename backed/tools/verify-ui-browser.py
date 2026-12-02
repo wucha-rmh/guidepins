@@ -377,8 +377,8 @@ try:
             page.locator("#managed-map-name").fill("南京沿河慢慢逛 · 已核对")
             page.get_by_role("button", name="保存名称", exact=True).click()
             expect(page.locator(".current-map-name")).to_have_text("南京沿河慢慢逛 · 已核对")
-            page.get_by_role("button", name="个人中心", exact=True).click()
-            page.locator(".personal-menu").get_by_role("link", name="我的地图", exact=False).click()
+            page.get_by_role("link", name="个人主页", exact=True).click()
+            page.get_by_role("link", name="我的地图", exact=True).click()
             expect(page.locator("#new-map-name")).to_be_visible()
             page.locator(".owned-map-card").filter(has_text="已核对").click()
             expect(page.locator(".map-pin-count")).to_have_text("3 处地点")
@@ -386,7 +386,7 @@ try:
             page.get_by_role("button", name="下载离线地图", exact=True).click()
             expect(page.locator(".offline-error")).to_contain_text("测试下载失败")
             page.unroute("**/offline")
-            check("攻略站序保存、地图重命名、个人菜单与我的地图、离线下载入口错误反馈")
+            check("攻略站序保存、地图重命名、个人主页与我的地图、离线下载入口错误反馈")
 
             # 长文本及 HTML 均以文本显示，卡片在自己的滚动区中阅读。
             long_name = "玄武湖边的一段很长很长的城市散步记录" * 5
@@ -431,6 +431,71 @@ try:
             check("Chrome真实地图点选、详情与攻略阅读")
 
         if not visual_only:
+            # 独立个人页面承接账号操作，先核对登录、回跳与状态边界。
+            ready_map()
+            original_map = page.url
+            page.get_by_role('link', name='个人主页', exact=True).click()
+            expect(page.locator('.personal-page-heading h1')).to_have_text('个人主页')
+            expect(page.locator('.personal-account-identity')).to_have_text(account['email'])
+            expect(page.locator('.personal-menu')).to_have_count(0)
+            page.reload()
+            expect(page.locator('.personal-account-identity')).to_have_text(account['email'])
+            page.get_by_role('link', name='返回地图', exact=True).click()
+            expect(page).to_have_url(original_map)
+            page.get_by_role('link', name='个人主页', exact=True).click()
+            page.route('**/api/auth/me', lambda route: route.fulfill(status=503, content_type='application/json',
+                body=json.dumps({'code':503, 'message':'测试会话读取失败', 'data':None})))
+            page.reload()
+            expect(page.locator('.personal-page-state')).to_contain_text('测试会话读取失败')
+            expect(page.locator('.personal-content')).to_have_count(0)
+            page.unroute('**/api/auth/me')
+            page.locator('.personal-page-state').get_by_role('button', name='重新检查登录状态', exact=True).click()
+            expect(page.locator('.personal-account-identity')).to_have_text(account['email'])
+            check('个人主页入口、原地图回跳、直链刷新、会话读取失败隐藏资料及恢复')
+
+            guest_browser = playwright.chromium.launch(channel='chrome', headless=True)
+            guest_context = guest_browser.new_context(viewport={'width':1280, 'height':900})
+            guest_page = guest_context.new_page()
+            guest_page.on('pageerror', lambda error: summary['scriptErrors'].append(str(error)))
+            guest_page.goto(origin + '/#/me')
+            expect(guest_page.locator('#auth-identifier')).to_be_visible()
+            expect(guest_page.locator('.personal-content')).to_have_count(0)
+            guest_page.get_by_role('link', name='先随意逛逛 →', exact=True).click()
+            expect(guest_page.locator('.city-select-button')).to_be_visible()
+            # 访客从地图头像进入时，登录返回个人主页后仍可回到该地图。
+            guest_page.goto(map_url)
+            expect(guest_page.get_by_role('button', name='主城区', exact=True)).to_be_enabled(timeout=30000)
+            guest_page.get_by_role('link', name='个人主页', exact=True).click()
+            expect(guest_page.locator('#auth-identifier')).to_be_visible()
+            guest_page.get_by_role('link', name='先随意逛逛 →', exact=True).click()
+            expect(guest_page).to_have_url(map_url)
+            guest_page.get_by_role('link', name='个人主页', exact=True).click()
+            guest_page.locator('#auth-identifier').fill(account['email'])
+            guest_page.locator('#auth-password').fill(account['password'])
+            guest_page.locator('form').get_by_role('button', name='登录', exact=True).click()
+            expect(guest_page.locator('.personal-account-identity')).to_have_text(account['email'])
+            guest_page.get_by_role('link', name='返回地图', exact=True).click()
+            expect(guest_page).to_have_url(map_url)
+            guest_page.goto(origin + '/#/me')
+            expect(guest_page.locator('.personal-account-identity')).to_have_text(account['email'])
+            guest_page.get_by_role('link', name='我的地图', exact=True).click()
+            expect(guest_page.locator('.city-select-button')).to_be_visible()
+            assert 'tab=mine' in guest_page.url
+            guest_page.get_by_role('link', name='个人主页', exact=True).click()
+            guest_page.route('**/api/auth/logout', lambda route: route.fulfill(status=503, content_type='application/json',
+                body=json.dumps({'code':503, 'message':'测试退出失败', 'data':None})))
+            guest_page.get_by_role('button', name='退出登录', exact=True).click()
+            expect(guest_page.locator('.personal-content')).to_have_count(0)
+            expect(guest_page.locator('.personal-page-state')).to_contain_text('退出未确认')
+            guest_page.unroute('**/api/auth/logout')
+            guest_page.locator('.personal-page-state').get_by_role('button', name='重试退出', exact=True).click()
+            expect(guest_page.locator('.city-select-button')).to_be_visible()
+            guest_page.goto(origin + '/#/me')
+            expect(guest_page.locator('#auth-identifier')).to_be_visible()
+            guest_context.close()
+            guest_browser.close()
+            check('Chrome访客个人主页登录回跳、先随意逛逛可返回地图或选城、退出失败隐藏资料及重试退出')
+
             # 使用浏览器画布生成测试照片，验证预览与真实上传，不写入用户账号。
             data_url = page.evaluate('''() => {
                 const c = document.createElement('canvas'); c.width = 640; c.height = 400;
@@ -442,7 +507,7 @@ try:
             image_file = {"name": "城市头像.png", "mimeType": "image/png", "buffer": image_bytes}
             page.goto(origin)
             expect(page.locator('.personal-center-trigger--signed-in')).to_be_visible()
-            page.get_by_role("button", name="个人中心", exact=True).click()
+            page.get_by_role("link", name="个人主页", exact=True).click()
             page.get_by_label("选择头像文件").set_input_files(image_file)
             expect(page.locator(".avatar-preview > img")).to_be_visible()
             page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -456,7 +521,7 @@ try:
             assert (RESULT / "avatars" / first_key).is_file()
             page.reload()
             expect(page.locator(".personal-center-trigger img")).to_be_visible()
-            page.get_by_role("button", name="个人中心", exact=True).click()
+            page.get_by_role("link", name="个人主页", exact=True).click()
             page.get_by_label("选择头像文件").set_input_files(image_file)
             expect(page.locator(".avatar-preview > img")).to_be_visible()
             page.route("**/api/auth/avatar", lambda route: route.fulfill(status=503, content_type="application/json",
@@ -500,8 +565,8 @@ try:
             page.locator("#auth-identifier").fill(other['email']); page.locator("#auth-password").fill(other['password'])
             page.locator("form").get_by_role("button", name="登录", exact=True).click()
             expect(page.locator(".city-select-button")).to_be_visible()
-            page.get_by_role("button", name="个人中心", exact=True).click()
-            expect(page.locator(".personal-menu-identity")).to_have_text(other['email'])
+            page.get_by_role("link", name="个人主页", exact=True).click()
+            expect(page.locator(".personal-account-identity")).to_have_text(other['email'])
             expect(page.locator(".personal-center-trigger img")).to_have_count(0)
             page.get_by_label("选择头像文件").set_input_files(image_file)
             expect(page.locator(".avatar-preview > img")).to_be_visible()
@@ -586,11 +651,17 @@ try:
             no_overflow()
         page = owner_page
         if not visual_only:
-            # 使用最初账号的会话截取真实头像菜单，不改变当前页面的另一个账号。
+            # 使用最初账号的会话截取独立个人页面，不改变当前页面的另一个账号。
             avatar_context = browser.new_context(storage_state=seed_context.storage_state(), viewport={"width": 1440, "height": 900})
             avatar_page = avatar_context.new_page(); avatar_page.goto(origin)
             expect(avatar_page.locator('.personal-center-trigger img')).to_be_visible()
-            avatar_page.get_by_role('button', name='个人中心', exact=True).click()
+            avatar_page.get_by_role('link', name='个人主页', exact=True).click()
+            expect(avatar_page.locator('.personal-account-identity')).to_have_text(account['email'])
+            for width in summary['widths']:
+                avatar_page.set_viewport_size({'width':width, 'height':900})
+                assert avatar_page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                expect(avatar_page.get_by_role('button', name='更换头像', exact=True)).to_be_visible()
+                avatar_page.screenshot(animations='disabled', path=str(RESULT / f'个人主页-{width}.png'))
             avatar_page.screenshot(animations="disabled", path=str(RESULT / '头像-已保存.png'))
             avatar_page.get_by_label('选择头像文件').set_input_files(image_file)
             expect(avatar_page.locator('.avatar-preview > img')).to_be_visible()
@@ -606,7 +677,7 @@ try:
             assert reopened.ok and reopened.body() == expected_image
             check('后端进程重启后头像文件与数据库引用仍可读取')
             ready_map(); click_pin(0)
-            page.get_by_role("button", name="个人中心", exact=True).click()
+            page.get_by_role("link", name="个人主页", exact=True).click()
             page.get_by_role("button", name="退出登录", exact=True).click()
             expect(page.locator("#managed-map-name")).to_have_count(0)
             expect(page.locator(".place-card")).to_have_count(0)

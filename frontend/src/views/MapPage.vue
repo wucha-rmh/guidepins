@@ -24,7 +24,6 @@ import { usePublicMaps } from '../composables/usePublicMaps'
 import StatePanel from '../components/StatePanel.vue'
 import OfflineDownloadPanel from '../components/OfflineDownloadPanel.vue'
 
-const props = defineProps<{ personalMapsRequest?: number }>()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
@@ -130,7 +129,6 @@ async function setSidebarCollapsed(collapsed: boolean) {
   }
 }
 watch(cityId, () => { sidebarScrollTop = 0; sidebarCollapsed.value = false })
-watch(() => props.personalMapsRequest, () => { void setSidebarCollapsed(false) })
 watch(mine, (value) => { if (value) void setSidebarCollapsed(false) })
 
 function selectTab(tab: 'public' | 'mine') {

@@ -7,6 +7,7 @@ import FormField from '../components/FormField.vue'
 import { useAuth } from '../composables/useAuth'
 import type { Credentials } from '../types/auth'
 import { DEFAULT_PHONE_REGION, phoneForRequest, phoneRegions } from '../lib/phone'
+import { authReturnPath, mapReturnPath } from '../lib/personalNavigation'
 import './AuthPage.css'
 
 const route = useRoute()
@@ -21,10 +22,12 @@ const busy = ref(false)
 const error = ref('')
 const message = ref('')
 let active = true
-// 仅允许回到应用内部地图页面，避免把外部地址作为登录跳转目标。
-const returnTo = computed(() => typeof route.query.redirect === 'string' &&
-  /^(?:\/\?tab=mine|\/cities\/[^/?#]+(?:\/maps\/[^/?#]+)?(?:\?tab=mine)?)$/.test(route.query.redirect)
-  ? route.query.redirect : '/')
+// 登录可返回原地图或个人主页；内部目标统一校验，避免外部跳转。
+const returnTo = computed(() => authReturnPath(route.query.redirect))
+// 访客浏览入口回到可浏览的地图或城市目录，避免再次进入需要登录的个人主页。
+const browseTo = computed(() => returnTo.value.startsWith('/me')
+  ? mapReturnPath(new URLSearchParams(returnTo.value.split('?')[1]).get('from')) ?? '/'
+  : returnTo.value)
 
 function changeMode(mode: 'login' | 'register') {
   if (busy.value || authBusy.value) return
@@ -77,13 +80,13 @@ async function submit() {
       <p class="eyebrow">把想去的地方，留在自己的地图上</p>
       <h1>你的城市手记，<br />从这里继续</h1>
       <p>登录后，在选定的城市创建自己的地图。<br />先留给自己，也可以公开分享。</p>
-      <RouterLink class="text-link" :to="returnTo">先随意逛逛 →</RouterLink>
+      <RouterLink class="text-link" :to="browseTo">先随意逛逛 →</RouterLink>
     </section>
     <section class="auth-card" aria-labelledby="account-heading">
       <h2 id="account-heading">{{ state === 'ready' && user ? '当前账号' : registering ? '创建账号' : '登录拾点地图' }}</h2>
       <template v-if="state === 'ready' && user">
         <p class="form-help">当前已登录 {{ user.email || user.phone }}。</p>
-        <RouterLink class="button button--primary" :to="returnTo">返回地图</RouterLink>
+        <RouterLink class="button button--primary" :to="returnTo">{{ returnTo.startsWith('/me') ? '返回个人主页' : '返回地图' }}</RouterLink>
       </template>
       <template v-else>
       <div class="auth-mode-switch" role="group" aria-label="登录或注册">

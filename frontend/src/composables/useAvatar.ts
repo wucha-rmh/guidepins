@@ -3,7 +3,7 @@ import { uploadAvatar } from '../api/auth'
 import { errorMessage } from '../api/client'
 import { useAuth } from './useAuth'
 
-/** 头像草稿仅存在于当前菜单；预览、上传与身份切换共享代次，迟到结果不会串账号。 */
+/** 头像草稿仅存在于当前编辑组件；预览、上传与身份切换共享代次，迟到结果不会串账号。 */
 export function useAvatar() {
   const auth = useAuth()
   const preview = ref('')

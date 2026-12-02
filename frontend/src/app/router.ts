@@ -8,6 +8,7 @@ export const router = createRouter({
   routes: [
     { path: '/', name: 'cities', component: CitySelectionPage, meta: { title: '选择地市' } },
     { path: '/auth', name: 'auth', component: () => import('../views/AuthPage.vue'), meta: { title: '登录与注册' } },
+    { path: '/me', name: 'personal-home', component: () => import('../views/PersonalPage.vue'), meta: { title: '个人主页' } },
     // 保留旧入口及原地图回跳参数，统一在同一页内切换认证方式。
     { path: '/login', name: 'login', redirect: (to) => ({ name: 'auth', query: { ...to.query, mode: 'login' } }) },
     { path: '/register', name: 'register', redirect: (to) => ({ name: 'auth', query: { ...to.query, mode: 'register' } }) },

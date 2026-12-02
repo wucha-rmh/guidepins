@@ -5,7 +5,7 @@ import { useAvatar } from '../composables/useAvatar'
 import AccountAvatar from './AccountAvatar.vue'
 import './AvatarEditor.css'
 
-// 菜单只组合个人功能，选图、预览和保存反馈由头像组件独立维护。
+// 个人页面只组合账号功能，选图、预览和保存反馈由头像组件独立维护。
 const { user } = useAuth()
 const { preview, preparing, busy, error, notice, choose, save, reset } = useAvatar()
 const picker = ref<HTMLInputElement | null>(null)

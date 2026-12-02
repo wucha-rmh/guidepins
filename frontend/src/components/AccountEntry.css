@@ -1,0 +1,4 @@
+/* 头像是独立页面的链接，不再承担菜单展开和资料编辑。 */
+.header-nav .personal-center-trigger { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid #b9c9b4; border-radius: 50%; color: var(--accent); background: var(--paper); }
+.header-nav .personal-center-trigger:hover, .header-nav .personal-center-trigger[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); }
+.header-nav .personal-center-trigger--signed-in { background: var(--accent-soft); }

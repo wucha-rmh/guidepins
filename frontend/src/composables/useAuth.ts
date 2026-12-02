@@ -39,7 +39,7 @@ async function restore() {
   const version = ++generation
   const controller = new AbortController()
   restoring = controller
-  // 健康会话的后台复核不卸载个人菜单；文件选择器返回时也会触发窗口 focus。
+  // 健康会话的后台复核不卸载个人页面；文件选择器返回时也会触发窗口 focus。
   if (state.value !== 'ready' || !user.value) state.value = 'loading'
   error.value = ''
   pendingRestore = (async () => {

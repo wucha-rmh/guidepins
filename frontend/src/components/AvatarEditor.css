@@ -1,4 +1,4 @@
-/* 头像编辑留在个人菜单中，不新增覆盖整个页面的弹窗。 */
+/* 头像预览和保存共用一块区域，由个人页面安排位置。 */
 .avatar-editor { display: grid; gap: 12px; padding: 16px 12px; border-top: 1px solid var(--line); }
 .avatar-editor-head { display: flex; align-items: center; gap: 12px; }
 .avatar-preview { flex-shrink: 0; width: 64px; height: 64px; overflow: hidden; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); }

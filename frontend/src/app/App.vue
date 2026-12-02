@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import AccountMenu from '../components/AccountMenu.vue'
+import AccountEntry from '../components/AccountEntry.vue'
 import { useAuth } from '../composables/useAuth'
 
 const mainContent = ref<HTMLElement | null>(null)
 const route = useRoute()
 const { state, error, notice, busy, restore, logout } = useAuth()
-// 由页面组合层转交导航意图：即使已经在“我的地图”，菜单仍能展开收起的侧栏。
-const personalMapsRequest = ref(0)
 
 function checkVisibleSession() {
   if (document.visibilityState === 'visible') void restore()
@@ -38,7 +36,7 @@ onBeforeUnmount(() => {
     <span class="header-caption">沿着地图，发现值得停留的地方</span>
     <nav class="header-nav" aria-label="主要导航">
       <RouterLink to="/" :aria-current="route.name === 'cities' ? 'page' : undefined">城市目录</RouterLink>
-      <AccountMenu @personal-maps="personalMapsRequest++" />
+      <AccountEntry />
     </nav>
   </header>
 
@@ -49,8 +47,6 @@ onBeforeUnmount(() => {
   <div v-else-if="notice" class="session-message" role="status">{{ notice }}</div>
 
   <main id="main-content" ref="mainContent" tabindex="-1">
-    <RouterView v-slot="{ Component }">
-      <component :is="Component" v-bind="route.params.cityId ? { personalMapsRequest } : {}" />
-    </RouterView>
+    <RouterView />
   </main>
 </template>
