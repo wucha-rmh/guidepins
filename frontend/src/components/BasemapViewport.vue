@@ -2,6 +2,9 @@
 import { onMounted, onScopeDispose, ref, watch } from 'vue'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import StatePanel from './StatePanel.vue'
+import MapDisplayControl from './MapDisplayControl.vue'
+import { useMetroDisplay } from '../composables/useMetroDisplay'
+import { hasMetroLayers, metroLinesFor } from '../lib/basemap/metro'
 import type { City } from '../types/city'
 import type { MapPin } from '../types/publicMap'
 import { createBasemap } from '../lib/basemap/createBasemap'
@@ -27,6 +30,7 @@ const emit = defineEmits<{
 const container = ref<HTMLElement | null>(null)
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const error = ref('')
+const { metroDisplay, setMetroDisplay } = useMetroDisplay(() => props.city.code)
 let basemap: ReturnType<typeof createBasemap> | undefined
 
 function load() {
@@ -43,6 +47,7 @@ function load() {
       mapPicked: (point) => emit('pick', point),
       draftMoved: (point) => emit('moveDraft', point),
     })
+    basemap.setMetroDisplay(metroDisplay.value)
     // 重试加载后立即恢复已有图钉，避免底图与侧栏短暂不一致。
     basemap.setPins(props.pins, props.selectedPinId)
     basemap.fitPins(props.pins)
@@ -62,6 +67,7 @@ watch(() => props.pins, (pins) => {
 watch(() => props.selectedPinId, (selectedPinId) => basemap?.setPins(props.pins, selectedPinId))
 watch(() => props.draftPin, (draftPin) => basemap?.setDraftPin(draftPin))
 watch(() => props.placing, (placing) => basemap?.setPicking(placing))
+watch(metroDisplay, (value) => basemap?.setMetroDisplay(value))
 
 function flyToPin(pinId: string) {
   basemap?.flyToPin(pinId)
@@ -90,6 +96,8 @@ onScopeDispose(() => basemap?.destroy())
       <button class="button button--secondary" type="button" :disabled="state !== 'ready'"
         @click="basemap?.fitCity()">查看全市</button>
     </div>
+    <MapDisplayControl v-if="hasMetroLayers(city.code)" :model-value="metroDisplay" :disabled="state !== 'ready'"
+      :lines="metroLinesFor(city.code)" @update:model-value="setMetroDisplay" />
     <p v-if="placing && state === 'ready'" class="map-placing-hint" role="status">
       点击地图放置新图钉 · 按 Esc 取消
     </p>

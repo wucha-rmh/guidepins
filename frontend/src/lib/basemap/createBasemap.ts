@@ -1,6 +1,6 @@
 import {
   LngLatBounds, Map, NavigationControl, ScaleControl, addProtocol, removeProtocol, setWorkerUrl,
-  type GeoJSONSource, type LngLatBoundsLike, type LngLatLike,
+  type GeoJSONSource, type LngLatBoundsLike, type LngLatLike, type FilterSpecification,
 } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { FetchSource, PMTiles, Protocol } from 'pmtiles'
@@ -8,7 +8,7 @@ import { fetchCityBoundary } from '../../api/city'
 import type { City } from '../../types/city'
 import type { MapPin } from '../../types/publicMap'
 import { boundaryCollection, buildBoundaryLayers } from './boundary'
-import { hasMetroLayers } from './metro'
+import { hasMetroLayers, metroSelectionFor, type MetroDisplayOptions } from './metro'
 import { registerMetroStationIcon } from './metroStationIcon'
 import { createPinOverlay, type DraftPoint } from './pinLayers'
 import { createBasemapStyle } from './style'
@@ -70,7 +70,7 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
   try {
     map = new Map({
       container,
-      style: createBasemapStyle(archiveUrl.href, { metro: hasMetroLayers(city.code) }),
+      style: createBasemapStyle(archiveUrl.href, { metro: hasMetroLayers(city.code), metroLineLabels: true }),
       center: urban.center,
       zoom: urban.zoom,
       maxBounds: viewBounds,
@@ -92,6 +92,25 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
   }
 
   let disposed = false
+  let metroDisplay: MetroDisplayOptions = { enabled: true, hiddenLineRefs: [] }
+  let layersReady = false
+  function applyMetroDisplay() {
+    if (disposed || !layersReady) return
+    const selection = metroSelectionFor(city.code, metroDisplay)
+    const lineFilter: FilterSpecification = ['all',
+      ['!=', ['get', 'service_type'], 'through_express_service'],
+      ['in', ['get', 'ref'], ['literal', selection.refs]],
+    ]
+    for (const layer of ['metro-lines', 'metro-line-labels']) {
+      if (map.getLayer(layer)) map.setFilter(layer, lineFilter)
+    }
+    if (map.getLayer('metro-stations')) {
+      // 只对可见线路关联的站点绘制图标，站名及其原有排版保持不变。
+      map.setPaintProperty('metro-stations', 'icon-opacity', selection.stationIds.length
+        ? ['case', ['in', ['get', 'station_id'], ['literal', selection.stationIds]], 1, 0]
+        : 0)
+    }
+  }
   const disposeMetroIcon = hasMetroLayers(city.code) ? registerMetroStationIcon(map) : () => {}
   let failed = false
   let timeout: ReturnType<typeof setTimeout> | undefined
@@ -142,6 +161,8 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
   }
   map.on('load', () => {
     if (disposed) return
+    layersReady = true
+    applyMetroDisplay()
     pinOverlay.install()
     void loadBoundary()
   })
@@ -152,6 +173,11 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
 
   let currentPins: MapPin[] = []
   return {
+    /** 可在底图加载前设置；重试或切城后在图层就绪时应用最近一次选择。 */
+    setMetroDisplay(value: MetroDisplayOptions) {
+      metroDisplay = { ...value }
+      applyMetroDisplay()
+    },
     fitCity: () => map.fitBounds(bounds, { padding: 32, duration: 300 }),
     /** 回到主城区首屏；从全市轮廓切回街区细节。 */
     fitUrban: () => map.flyTo({ center: urban.center, zoom: urban.zoom, duration: 600 }),

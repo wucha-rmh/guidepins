@@ -173,6 +173,97 @@ try:
         def no_overflow():
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
 
+        def verify_metro_display():
+            # 验证真实生产地图的绘制变化，不在产品代码里暴露地图实例或测试入口。
+            ready_map(); click_pin(0)
+            trigger = page.get_by_role('button', name='显示元素', exact=True)
+            trigger.click()
+            master = page.get_by_role('button', name='地铁', exact=True)
+            routes = page.locator('.map-display-line')
+            expect(page.locator('#map-display-panel input')).to_have_count(0)
+            expect(routes).to_have_count(15)
+            expect(master).to_have_attribute('aria-pressed', 'true')
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(15)
+            canvas = page.locator('.maplibregl-canvas')
+            # 暂时只令面板透明，仍保留焦点；比较画布时排除选项颜色变化造成的假阳性。
+            screenshot_style = '.map-display-control { opacity: 0 !important; }'
+            before = canvas.screenshot(style=screenshot_style, path=str(RESULT / '地铁显示-默认.png'))
+            active_colour = master.evaluate('el => getComputedStyle(el).backgroundColor')
+            # 点在行内空白和文字处都必须切换，且面板不收起。
+            master.click(position={'x': 4, 'y': 20}); page.wait_for_timeout(500)
+            expect(master).to_have_attribute('aria-pressed', 'false')
+            expect(page.locator('#map-display-panel')).to_be_visible()
+            assert master.evaluate('el => getComputedStyle(el).backgroundColor') != active_colour
+            expect(routes.first).to_be_disabled()
+            both_off = canvas.screenshot(style=screenshot_style, path=str(RESULT / '地铁显示-全部关闭.png'))
+            assert both_off != before, '统一关闭地铁后实际画布应变化'
+            master.click()
+            for button in routes.all():
+                if button.inner_text() != '3号线':
+                    button.click(position={'x': 4, 'y': 20})
+                    expect(page.locator('#map-display-panel')).to_be_visible()
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(1)
+            third = page.get_by_role('button', name='3号线', exact=True)
+            expect(third).to_have_attribute('aria-pressed', 'true')
+            page.wait_for_timeout(500)
+            only_third = canvas.screenshot(style=screenshot_style, path=str(RESULT / '地铁显示-仅3号线.png'))
+            assert only_third != both_off and only_third != before
+            master.click(); master.click()
+            expect(third).to_have_attribute('aria-pressed', 'true')
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(1)
+            third.focus(); page.keyboard.press('Space')
+            expect(third).to_have_attribute('aria-pressed', 'false')
+            page.keyboard.press('Enter')
+            expect(third).to_have_attribute('aria-pressed', 'true')
+            expect(page.locator('.place-card h2')).to_have_text(points[0]['name'])
+            page.keyboard.press('Escape')
+            expect(page.locator('#map-display-panel')).to_have_count(0)
+            expect(trigger).to_be_focused()
+            expect(page.locator('.place-card h2')).to_have_text(points[0]['name'])
+            trigger.click()
+            page.get_by_role('button', name='主城区', exact=True).click()
+            expect(page.locator('#map-display-panel')).to_have_count(0)
+            trigger.click()
+            expect(master).to_be_focused()
+            routes.last.focus(); page.keyboard.press('Tab')
+            expect(page.locator('#map-display-panel')).to_have_count(0)
+            check('地铁整行空白和文字点击、颜色反馈、总开关联动、15条线路多选、键盘及面板收起')
+
+            # 跨有地铁、无地铁城市及地图重建保留本次选择；失败重试也不能重置。
+            page.locator('.map-city-switch select').select_option('32050000-0000-4000-8000-000000000001')
+            expect(page.get_by_role('button', name='主城区', exact=True)).to_be_enabled(timeout=30000)
+            trigger.click()
+            expect(routes).to_have_count(9)
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(9)
+            page.get_by_role('button', name='1号线', exact=True).click()
+            page.locator('.map-city-switch select').select_option('32090000-0000-4000-8000-000000000001')
+            expect(page.get_by_role('button', name='主城区', exact=True)).to_be_enabled(timeout=30000)
+            expect(trigger).to_have_count(0)
+            page.route('**/maps/320100.pmtiles*', lambda route: route.fulfill(status=503, body='test failure'))
+            page.locator('.map-city-switch select').select_option(CITY)
+            expect(page.get_by_role('button', name='重试加载底图', exact=True)).to_be_visible(timeout=30000)
+            expect(trigger).to_be_disabled()
+            page.unroute('**/maps/320100.pmtiles*')
+            page.get_by_role('button', name='重试加载底图', exact=True).click()
+            expect(trigger).to_be_enabled(timeout=30000)
+            trigger.click()
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(1)
+            expect(third).to_have_attribute('aria-pressed', 'true')
+            page.keyboard.press('Escape')
+            page.goto(map_url)
+            expect(page.locator('.map-pin-count')).to_contain_text('处地点')
+            expect(trigger).to_be_enabled(timeout=30000)
+            trigger.click()
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(1)
+            expect(third).to_have_attribute('aria-pressed', 'true')
+            page.reload()
+            expect(trigger).to_be_enabled(timeout=30000)
+            trigger.click()
+            expect(master).to_have_attribute('aria-pressed', 'true')
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(15)
+            page.keyboard.press('Escape')
+            check('线路目录完整且同号线路按城市隔离、无地铁隐藏入口、切图及失败重试保留选线、刷新恢复默认')
+
         if not visual_only:
             page.goto(origin)
             expect(page.get_by_role("button", name="选择城市", exact=True)).to_be_enabled()
@@ -332,6 +423,7 @@ try:
             edge_page = page
             page = chrome_context.new_page()
             page.on("pageerror", lambda error: summary["scriptErrors"].append(str(error)))
+            verify_metro_display()
             ready_map(); click_pin(0)
             page.get_by_role("button", name="展开详情", exact=True).click(); page.locator(".place-source").click()
             expect(page.locator(".place-card .guide-body-text")).to_be_visible()
@@ -442,6 +534,15 @@ try:
         owner_page = page
         page = visual_context.new_page()
         page.on("pageerror", lambda error: summary["scriptErrors"].append(str(error)))
+        verify_metro_display()
+        if visual_only:
+            chrome = playwright.chromium.launch(channel='chrome', headless=True)
+            edge_page = page
+            chrome_context = chrome.new_context(viewport={'width': 1280, 'height': 900})
+            page = chrome_context.new_page()
+            page.on('pageerror', lambda error: summary['scriptErrors'].append(str(error)))
+            verify_metro_display()
+            chrome.close(); page = edge_page
         for width in summary["widths"]:
             page.set_viewport_size({"width": width, "height": 900})
             page.goto(origin); expect(page.locator(".city-select-button")).to_be_enabled(); no_overflow()
@@ -460,6 +561,18 @@ try:
             page.goto(origin + "/#/auth"); expect(page.locator("#account-heading")).to_have_text("登录拾点地图"); no_overflow()
             page.screenshot(animations="disabled", path=str(RESULT / f"认证-{width}.png"))
             ready_map(); no_overflow(); click_pin(0)
+            page.get_by_role('button', name='显示元素', exact=True).click()
+            control_box = page.locator('.map-display-control').bounding_box()
+            panel_box = page.locator('#map-display-panel').bounding_box()
+            attribution_box = page.locator('.maplibregl-ctrl-attrib').bounding_box()
+            frame_box = page.locator('.basemap-viewport').bounding_box()
+            assert panel_box['y'] >= frame_box['y']
+            assert panel_box['x'] >= frame_box['x']
+            assert panel_box['x'] + panel_box['width'] <= frame_box['x'] + frame_box['width']
+            assert panel_box['y'] + panel_box['height'] < control_box['y']
+            assert control_box['y'] + control_box['height'] < attribution_box['y']
+            page.screenshot(animations='disabled', path=str(RESULT / f'地铁显示面板-{width}.png'))
+            page.keyboard.press('Escape')
             page.screenshot(animations="disabled", path=str(RESULT / f"地点摘要-{width}.png"))
             page.get_by_role("button", name="展开详情", exact=True).click()
             page.screenshot(animations="disabled", path=str(RESULT / f"地点详情-{width}.png"))

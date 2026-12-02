@@ -8,6 +8,8 @@ const emptyBoundary: FeatureCollection = { type: 'FeatureCollection', features: 
 export interface BasemapStyleOptions {
   /** 该地市的离线包是否内含地铁线路与站点图层。 */
   metro: boolean
+  /** 网站沿线显示编号；离线查看器默认沿用原有样式。 */
+  metroLineLabels?: boolean
 }
 
 /**
@@ -57,6 +59,18 @@ export function createBasemapStyle(archiveUrl: string, options: BasemapStyleOpti
         'text-padding': 3,
       },
       paint: { 'text-color': '#253750', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 } },
+  ] : []
+  const metroLineLabels: LayerSpecification[] = options.metro && options.metroLineLabels ? [
+    { id: 'metro-line-labels', source: 'city', 'source-layer': 'metro_line', type: 'symbol', minzoom: 10,
+      filter: ['all', ['has', 'ref'], ['!=', ['get', 'ref'], ''],
+        ['!=', ['get', 'service_type'], 'through_express_service']],
+      layout: {
+        'text-field': ['concat', ['get', 'ref'], '号线'], 'text-font': fonts,
+        'text-size': 12, 'symbol-placement': 'line', 'symbol-spacing': 360,
+        'text-padding': 12, 'text-max-angle': 35, 'text-keep-upright': true,
+      },
+      paint: { 'text-color': '#33453c', 'text-halo-color': '#fffefa', 'text-halo-width': 2.5 },
+    },
   ] : []
 
   return {
@@ -129,6 +143,8 @@ export function createBasemapStyle(archiveUrl: string, options: BasemapStyleOpti
         paint: { 'text-color': '#64705f', 'text-halo-color': '#fffefa', 'text-halo-width': 1.5 } },
       // 站名排在地名之前，确保同一位置冲突时地铁站优先可见。
       ...metroStationLayers,
+      // 沿真实轨道排布编号并参与文字避让，不占用站点和业务图钉的位置。
+      ...metroLineLabels,
       // 远景只显示城市和城镇；街道在 z13、一般地点在 z15 后出现，减轻首屏密度。
       { id: 'place-names', source: 'city', 'source-layer': 'place', type: 'symbol', filter: hasName,
         layout: {

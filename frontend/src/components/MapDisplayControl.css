@@ -1,0 +1,16 @@
+/* 署名留在最下方，面板从入口向上展开，不占用地图工作区。 */
+.map-display-control { position: absolute; z-index: 4; right: 16px; bottom: 48px; }
+.map-display-trigger { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-secondary); background: var(--paper); font-size: .875rem; }
+.map-display-trigger:hover, .map-display-trigger[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
+.map-display-trigger:disabled { opacity: .45; }
+.map-display-trigger svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.map-display-panel { position: absolute; right: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 8px; width: 240px; max-height: min(440px, calc(100cqh - 112px)); padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: 0 4px 16px rgb(35 42 36 / 8%); }
+.map-display-option { width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 4px; color: var(--muted); background: var(--surface); font-size: .875rem; line-height: 1.6; text-align: left; }
+.map-display-option[aria-pressed="true"] { color: var(--accent); background: #e5eee7; }
+.map-display-option:hover { background: #e9ebe7; }
+.map-display-option[aria-pressed="true"]:hover { background: #dbe8df; }
+.map-display-option:disabled { color: #858c85; background: var(--surface); }
+.map-display-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.map-display-master { flex-shrink: 0; font-weight: 500; }
+.map-display-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.map-display-line[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--metro-line-color); }
