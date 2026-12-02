@@ -1,0 +1,9 @@
+/* 库负责正方形取景，外层只安排主题与操作按钮，不覆盖库的坐标变换。 */
+.avatar-library-editor { display: grid; gap: 8px; min-width: 0; }
+.avatar-library-stage { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.avatar-library-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.avatar-library-stage--disabled { pointer-events: none; }
+.avatar-library-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.avatar-library-tools button { min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--accent); background: var(--paper); font-size: .875rem; }
+.avatar-library-tools button:hover { background: var(--surface); }
+.avatar-library-tools button:disabled { color: var(--muted); cursor: default; }

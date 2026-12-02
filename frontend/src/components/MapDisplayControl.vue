@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { MetroDisplayOptions, MetroLine } from '../lib/basemap/metro'
-import './MapDisplayControl.css'
+import '../styles/components/MapDisplayControl.css'
 
 // 只负责面板和键盘交互；显示偏好及真实图层更新交给调用方。
 const props = defineProps<{ modelValue: MetroDisplayOptions; lines: readonly MetroLine[]; disabled: boolean }>()

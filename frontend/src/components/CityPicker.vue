@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useCities } from '../composables/useCities'
 import { provinceCodeOf, provinceNameOf } from '../lib/provinces'
 import type { City } from '../types/city'
-import './CityPicker.css'
+import '../styles/components/CityPicker.css'
 
 // 只负责入口附近的省市选择；目录仍由既有 composable 读取，城市选择仍由路由表示。
 const { cities, state, error, reload } = useCities()

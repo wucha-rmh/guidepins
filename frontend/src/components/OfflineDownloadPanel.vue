@@ -17,9 +17,4 @@ const { busy, error, notice, download } = useOfflineDownload(() => props.mapId)
   </section>
 </template>
 
-<style scoped>
-.offline-download-panel { display: grid; justify-items: start; gap: 12px; padding: 20px 16px; border-top: 1px solid var(--line); }
-h2 { font-size: 15px; font-weight: 500; }
-p { font-size: 12px; line-height: 1.8; color: var(--text-secondary); overflow-wrap: anywhere; }
-.offline-error { color: #a03d29; }
-</style>
+<style scoped src="../styles/components/OfflineDownloadPanel.css"></style>

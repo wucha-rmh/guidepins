@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { AccountIdentity } from '../types/auth'
-import './AccountAvatar.css'
+import '../styles/components/AccountAvatar.css'
 
 // 入口与个人页面共用头像显示和失败回退，文件读取始终按当前会话鉴权。
 const props = defineProps<{ account: Pick<AccountIdentity, 'id' | 'email' | 'avatarPath'> | null }>()

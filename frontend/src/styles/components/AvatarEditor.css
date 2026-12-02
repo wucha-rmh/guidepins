@@ -8,3 +8,7 @@
 .avatar-editor-copy > p { color: var(--muted); font-size: .75rem; line-height: 1.5; }
 .avatar-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .avatar-editor .form-error, .avatar-editor .form-success { font-size: .75rem; }
+.avatar-crop-workspace { display: grid; grid-template-columns: minmax(0, 320px) minmax(112px, 160px); align-items: start; gap: 24px; }
+.avatar-crop-preview { display: grid; justify-items: start; gap: 16px; padding-top: 4px; }
+.avatar-crop-preview > p { color: var(--text-secondary); font-size: .875rem; line-height: 1.6; }
+.avatar-crop-preview .avatar-editor-actions { display: grid; width: 100%; }

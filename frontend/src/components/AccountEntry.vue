@@ -4,7 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { useAuth } from '../composables/useAuth'
 import { personalPagePath } from '../lib/personalNavigation'
 import AccountAvatar from './AccountAvatar.vue'
-import './AccountEntry.css'
+import '../styles/components/AccountEntry.css'
 
 // 全站只保留个人主页入口；账号资料、头像编辑和退出由个人页面承接。
 const route = useRoute()

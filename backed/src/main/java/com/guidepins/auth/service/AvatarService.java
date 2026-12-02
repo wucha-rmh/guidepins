@@ -23,6 +23,8 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class AvatarService {
     private static final long MAX_BYTES = 5L * 1024 * 1024;
+    /** 与前端裁剪输出一致，保留高分屏下的头像细节。 */
+    private static final int AVATAR_SIZE = 512;
     private final AuthDataMapper accounts;
     private final AvatarFileStore files;
 
@@ -71,11 +73,11 @@ public class AvatarService {
                 }
                 BufferedImage source = reader.read(0);
                 int side = Math.min(width, height), x = (width - side) / 2, y = (height - side) / 2;
-                var target = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
+                var target = new BufferedImage(AVATAR_SIZE, AVATAR_SIZE, BufferedImage.TYPE_INT_ARGB);
                 var graphics = target.createGraphics();
                 try {
                     graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-                    graphics.drawImage(source, 0, 0, 256, 256, x, y, x + side, y + side, null);
+                    graphics.drawImage(source, 0, 0, AVATAR_SIZE, AVATAR_SIZE, x, y, x + side, y + side, null);
                 } finally { graphics.dispose(); source.flush(); }
                 var output = new ByteArrayOutputStream();
                 try { ImageIO.write(target, "PNG", output); }

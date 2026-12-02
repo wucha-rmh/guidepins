@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, watch } from 'vue'
+import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { uploadAvatar } from '../api/auth'
 import { errorMessage } from '../api/client'
 import { useAuth } from './useAuth'
@@ -7,6 +7,9 @@ import { useAuth } from './useAuth'
 export function useAvatar() {
   const auth = useAuth()
   const preview = ref('')
+  const source = shallowRef<{ file: File; id: number } | null>(null)
+  const rendering = ref(false)
+  const ready = ref(false)
   const preparing = ref(false)
   const busy = ref(false)
   const error = ref('')
@@ -21,11 +24,46 @@ export function useAvatar() {
     request = undefined
     if (preview.value) URL.revokeObjectURL(preview.value)
     preview.value = ''
+    source.value = null
+    rendering.value = false
+    ready.value = false
     draft = undefined
     preparing.value = false
     busy.value = false
     error.value = ''
     notice.value = ''
+  }
+
+  function previewPending() {
+    if (!source.value || busy.value) return
+    rendering.value = true
+    ready.value = false
+  }
+
+  function previewFailed(message: string) {
+    if (!source.value || busy.value) return
+    draft = undefined
+    ready.value = false
+    rendering.value = false
+    error.value = message
+  }
+
+  function applyPreview(value: string) {
+    if (!source.value || busy.value) return
+    try {
+      const prefix = 'data:image/png;base64,'
+      if (!value.startsWith(prefix)) throw new Error('头像预览格式有误，请重新选择图片')
+      const bytes = Uint8Array.from(atob(value.slice(prefix.length)), character => character.charCodeAt(0))
+      const previous = preview.value
+      draft = new File([bytes], 'avatar.png', { type: 'image/png' })
+      preview.value = URL.createObjectURL(draft)
+      if (previous) URL.revokeObjectURL(previous)
+      rendering.value = false
+      ready.value = true
+      error.value = ''
+    } catch {
+      previewFailed('无法生成头像预览，请重新选择图片')
+    }
   }
 
   async function choose(file: File) {
@@ -36,22 +74,14 @@ export function useAvatar() {
     preparing.value = true
     let bitmap: ImageBitmap | undefined
     try {
-      // 浏览器按照片方向解码，预览和实际上传用同一份居中裁切图片。
+      // 原图先校验格式与尺寸，随后交给裁剪库；预览和上传来自同一裁剪输出。
       bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
       if (version !== generation) return
       if (bitmap.width > 8192 || bitmap.height > 8192 || bitmap.width * bitmap.height > 16_000_000) {
         throw new Error('请选择不超过 1600 万像素的图片')
       }
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = 256
-      const drawing = canvas.getContext('2d')
-      if (!drawing) throw new Error('无法处理图片，请重新选择')
-      const side = Math.min(bitmap.width, bitmap.height)
-      drawing.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256)
-      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('无法处理图片')), 'image/png'))
-      if (version !== generation) return
-      draft = new File([blob], 'avatar.png', { type: 'image/png' })
-      preview.value = URL.createObjectURL(blob)
+      source.value = { file, id: version }
+      rendering.value = true
     } catch (cause) {
       if (version === generation) error.value = cause instanceof DOMException ? '图片无法读取，请重新选择' : errorMessage(cause)
     } finally {
@@ -62,7 +92,7 @@ export function useAvatar() {
 
   async function save() {
     const userId = auth.user.value?.id
-    if (!draft || busy.value || auth.state.value !== 'ready' || !userId) return
+    if (!draft || !ready.value || rendering.value || busy.value || auth.state.value !== 'ready' || !userId) return
     const version = generation
     request = new AbortController()
     busy.value = true
@@ -82,5 +112,6 @@ export function useAvatar() {
 
   watch([() => auth.user.value?.id, () => auth.state.value], reset)
   onScopeDispose(reset)
-  return { preview, preparing, busy, error, notice, choose, save, reset }
+  return { preview, source, rendering, ready, preparing, busy, error, notice,
+    choose, applyPreview, previewPending, previewFailed, save, reset }
 }

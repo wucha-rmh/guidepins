@@ -80,8 +80,8 @@ class AvatarIntegrationTest {
                 .andExpect(content().contentType("image/png")).andExpect(header().string("Cache-Control", "no-store"))
                 .andReturn().getResponse();
         var decoded = ImageIO.read(new ByteArrayInputStream(response.getContentAsByteArray()));
-        assertEquals(256, decoded.getWidth()); assertEquals(256, decoded.getHeight());
-        assertEquals(Color.RED.getRGB(), decoded.getRGB(128, 128));
+        assertEquals(512, decoded.getWidth()); assertEquals(512, decoded.getHeight());
+        assertEquals(Color.RED.getRGB(), decoded.getRGB(256, 256));
         mvc.perform(get("/api/auth/me").cookie(owner.cookies)).andExpect(jsonPath("$.data.avatarPath").value(key));
         owner.upload(image(200, 400, "JPEG")).andExpect(status().isOk());
         assertFalse(Files.exists(DIRECTORY.resolve(key)));

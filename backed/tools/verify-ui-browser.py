@@ -173,6 +173,76 @@ try:
         def no_overflow():
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
 
+        def verify_library_cropper(image_file=None, channel='Edge'):
+            picker = page.get_by_label('选择头像文件')
+            area = page.locator('.avatar-cropper__area')
+            image = page.locator('.avatar-cropper__image')
+            save = page.get_by_role('button', name='保存头像', exact=True)
+
+            def covered():
+                box, original = area.bounding_box(), image.bounding_box()
+                assert abs(box['width'] - box['height']) < 1
+                assert original['x'] <= box['x'] + 1 and original['y'] <= box['y'] + 1
+                assert original['x'] + original['width'] >= box['x'] + box['width'] - 1
+                assert original['y'] + original['height'] >= box['y'] + box['height'] - 1
+
+            def photo(width, height, orientation=1):
+                data = page.evaluate('''([width,height]) => {
+                    const c=document.createElement('canvas'); c.width=width; c.height=height;
+                    const x=c.getContext('2d'); x.fillStyle='#e3e7e5'; x.fillRect(0,0,width,height);
+                    x.fillStyle='#4b6474'; x.fillRect(0,0,width/2,height/2);
+                    return c.toDataURL('image/jpeg'); }''', [width, height])
+                picture = base64.b64decode(data.split(',')[1])
+                if orientation == 6:
+                    exif = b'Exif\x00\x00II\x2a\x00\x08\x00\x00\x00' + struct.pack('<H',1)
+                    exif += struct.pack('<HHIHHI',0x112,3,1,6,0,0)
+                    picture = picture[:2]+b'\xff\xe1'+struct.pack('>H',len(exif)+2)+exif+picture[2:]
+                return {'name':'取景样例.jpg','mimeType':'image/jpeg','buffer':picture}
+
+            for width, height, orientation in [(1200,600,1),(600,1200,1),(800,800,1),(1200,600,6)]:
+                picker.set_input_files(photo(width,height,orientation))
+                expect(page.locator('.avatar-preview > img')).to_be_visible()
+                expect(save).to_be_enabled()
+                covered()
+                if orientation == 6:
+                    assert image.evaluate('el => el.naturalHeight > el.naturalWidth')
+                page.locator('.avatar-editor').get_by_role('button',name='取消',exact=True).click()
+                expect(area).to_have_count(0)
+            picker.set_input_files(image_file or photo(1280,800))
+            expect(save).to_be_enabled()
+            initial = image.evaluate('el => getComputedStyle(el).transform')
+            page.get_by_role('button',name='放大',exact=True).click()
+            expect(save).to_be_enabled()
+            assert image.evaluate('el => getComputedStyle(el).transform') != initial
+            covered()
+            box = area.bounding_box()
+            before = page.locator('.avatar-preview > img').get_attribute('src')
+            page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
+            page.mouse.down()
+            page.mouse.move(box['x']+1000,box['y']+1000,steps=8)
+            page.mouse.up()
+            expect(save).to_be_enabled(); covered()
+            assert page.locator('.avatar-preview > img').get_attribute('src') != before
+            area.hover()
+            page.mouse.wheel(0,-120)
+            expect(save).to_be_enabled(); covered()
+            page.get_by_role('button',name='重置取景',exact=True).click()
+            expect(save).to_be_enabled()
+            assert image.evaluate('el => getComputedStyle(el).transform') == initial
+            stage = page.get_by_role('group',name='头像取景',exact=True)
+            stage.focus(); page.keyboard.press('Equal')
+            expect(save).to_be_enabled()
+            assert image.evaluate('el => getComputedStyle(el).transform') != initial
+            page.keyboard.press('0'); expect(save).to_be_enabled()
+            page.get_by_role('button',name='放大',exact=True).click()
+            expect(save).to_be_enabled(); covered()
+            no_overflow()
+            page.screenshot(animations='disabled',path=str(RESULT / f'轻量头像取景-{channel}.png'))
+            check(channel+'轻量库：横竖方图、EXIF、拖动边界、滚轮和按钮缩放、键盘、重置及取消')
+            return page.locator('.avatar-preview > img').evaluate('''async img => {
+                await img.decode(); const c=document.createElement('canvas'); c.width=c.height=512;
+                c.getContext('2d').drawImage(img,0,0); return c.toDataURL('image/png'); }''')
+
         def verify_metro_display():
             # 验证真实生产地图的绘制变化，不在产品代码里暴露地图实例或测试入口。
             ready_map(); click_pin(0)
@@ -474,6 +544,9 @@ try:
             guest_page.locator('#auth-password').fill(account['password'])
             guest_page.locator('form').get_by_role('button', name='登录', exact=True).click()
             expect(guest_page.locator('.personal-account-identity')).to_have_text(account['email'])
+            edge_page = page; page = guest_page
+            verify_library_cropper(channel='Chrome')
+            page = edge_page
             guest_page.get_by_role('link', name='返回地图', exact=True).click()
             expect(guest_page).to_have_url(map_url)
             guest_page.goto(origin + '/#/me')
@@ -498,8 +571,8 @@ try:
 
             # 使用浏览器画布生成测试照片，验证预览与真实上传，不写入用户账号。
             data_url = page.evaluate('''() => {
-                const c = document.createElement('canvas'); c.width = 640; c.height = 400;
-                const x = c.getContext('2d'); x.fillStyle = '#e3e7e5'; x.fillRect(0,0,640,400);
+                const c = document.createElement('canvas'); c.width = 1280; c.height = 800;
+                const x = c.getContext('2d'); x.scale(2,2); x.fillStyle = '#e3e7e5'; x.fillRect(0,0,640,400);
                 x.fillStyle = '#4b6474'; x.beginPath(); x.arc(320,200,150,0,Math.PI*2); x.fill();
                 x.fillStyle = '#fffefa'; x.font = '500 160px Microsoft YaHei'; x.textAlign='center'; x.textBaseline='middle'; x.fillText('拾',320,205);
                 return c.toDataURL('image/png'); }''')
@@ -508,15 +581,23 @@ try:
             page.goto(origin)
             expect(page.locator('.personal-center-trigger--signed-in')).to_be_visible()
             page.get_by_role("link", name="个人主页", exact=True).click()
-            page.get_by_label("选择头像文件").set_input_files(image_file)
-            expect(page.locator(".avatar-preview > img")).to_be_visible()
+            expected_avatar = verify_library_cropper(image_file)
             page.evaluate("window.dispatchEvent(new Event('focus'))")
             page.wait_for_timeout(300)
             expect(page.locator(".avatar-preview > img")).to_be_visible()
             page.get_by_role("button", name="保存头像", exact=True).click()
             expect(page.locator(".avatar-editor .form-success")).to_contain_text("头像已保存")
             expect(page.locator(".personal-center-trigger img")).to_be_visible()
-            assert page.locator(".personal-center-trigger img").evaluate("el => el.complete && el.naturalWidth === 256")
+            assert page.locator(".personal-center-trigger img").evaluate("el => el.complete && el.naturalWidth === 512")
+            assert page.evaluate('''async expected => {
+                const original=new Image(); original.src=expected; await original.decode();
+                const saved=await createImageBitmap(await (await fetch('/api/auth/avatar')).blob());
+                if(saved.width!==512 || saved.height!==512) return false;
+                const c=document.createElement('canvas'); c.width=c.height=512; const x=c.getContext('2d');
+                x.drawImage(original,0,0); const a=x.getImageData(0,0,512,512).data;
+                x.clearRect(0,0,512,512); x.drawImage(saved,0,0); const b=x.getImageData(0,0,512,512).data;
+                saved.close(); return a.every((value,index)=>value===b[index]); }''', expected_avatar)
+            check('轻量库输出512像素，实际服务端头像与当前预览逐像素一致')
             first_key = request.get(origin + "/api/auth/me").json()["data"]["avatarPath"]
             assert (RESULT / "avatars" / first_key).is_file()
             page.reload()
@@ -665,6 +746,13 @@ try:
             avatar_page.screenshot(animations="disabled", path=str(RESULT / '头像-已保存.png'))
             avatar_page.get_by_label('选择头像文件').set_input_files(image_file)
             expect(avatar_page.locator('.avatar-preview > img')).to_be_visible()
+            for width in summary['widths']:
+                avatar_page.set_viewport_size({'width':width,'height':900})
+                assert avatar_page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                avatar_page.locator('.avatar-crop-workspace').scroll_into_view_if_needed()
+                box=avatar_page.locator('.avatar-cropper__area').bounding_box()
+                assert abs(box['width']-box['height'])<1
+                avatar_page.screenshot(animations='disabled',path=str(RESULT/f'轻量头像取景-{width}.png'))
             avatar_page.screenshot(animations="disabled", path=str(RESULT / '头像-预览.png'))
             avatar_context.close()
             expected_image = request.get(origin + '/api/auth/avatar').body()
