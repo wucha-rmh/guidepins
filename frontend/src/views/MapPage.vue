@@ -10,9 +10,6 @@ import '../styles/components/MapManagement.css'
 import PinEditingPanel from '../components/PinEditingPanel.vue'
 import { usePinEditing } from '../composables/usePinEditing'
 import '../styles/components/PinEditingPanel.css'
-import GuidePanel from '../components/GuidePanel.vue'
-import { useGuides } from '../composables/useGuides'
-import '../styles/components/GuidePanel.css'
 import '../styles/components/MapDetailPanel.css'
 import BasemapViewport from '../components/BasemapViewport.vue'
 import { useCities } from '../composables/useCities'
@@ -57,12 +54,11 @@ const mapMissing = computed(() => mapId.value !== '' &&
 // 地图图钉与单地点卡片共用选中状态；新地点一律从摘要开始披露。
 const selectedPinId = ref('')
 const placeExpanded = ref(false)
-const placeGuideId = ref('')
 const selectedPin = computed(() => pins.value.find(pin => pin.id === selectedPinId.value))
 const selectedPinNumber = computed(() => pins.value.findIndex(pin => pin.id === selectedPinId.value) + 1)
 const viewport = ref<InstanceType<typeof BasemapViewport> | null>(null)
 watch(() => detail.value?.id, () => { selectedPinId.value = '' })
-watch(selectedPinId, () => { placeExpanded.value = false; placeGuideId.value = '' })
+watch(selectedPinId, () => { placeExpanded.value = false })
 watch(pins, () => { if (!selectedPin.value) selectedPinId.value = '' })
 
 // 图钉编辑状态集中在这里；编辑期间隐藏浏览卡片，普通点选不打断草稿。
@@ -159,28 +155,11 @@ function selectPin(pinId: string) {
   selectedPinId.value = pinId
 }
 
-/** 从攻略点选时定位地点并展开地图侧的单地点卡片。 */
-function focusPin(pinId: string) {
-  if (pinEditing.phase.value !== 'idle') return
-  selectedPinId.value = pinId
-  viewport.value?.flyToPin(pinId)
-}
-
 function closePlace() {
   selectedPinId.value = ''
   viewport.value?.focusCanvas()
 }
 
-// 攻略写完后图钉内嵌的出处摘要也会变，因此重新读取详情并刷新个人地图的更新时间。
-function guideChanged() {
-  void reloadDetail()
-  void owned.refresh()
-}
-// 页面持有攻略资源，侧栏写入与卡片阅读始终使用同一份结果。
-const guideResource = useGuides({
-  mapId: () => detail.value && !mapMissing.value ? detail.value.id : '',
-  onChanged: guideChanged,
-})
 </script>
 
 <template>
@@ -238,8 +217,6 @@ const guideResource = useGuides({
           :error="pinEditing.error.value" :notice="pinEditing.notice.value"
           @place="pinEditing.startPlacing" @cancel="pinEditing.cancel"
           @save="(values) => pinEditing.save(values.name, values.description)" @delete="pinEditing.remove" />
-        <GuidePanel v-if="detail && !mapMissing" :map-id="detail.id" :pins="pins" :editable="canEditPins"
-          :resource="guideResource" @focus-pin="focusPin" />
         <StatePanel v-if="mapId && !mapMissing && detailState === 'loading'" kind="loading" title="正在加载地图详情" description="读取地点信息，请稍候" />
         <StatePanel v-else-if="mapId && !mapMissing && detailState === 'error'" kind="error" title="地图详情加载失败"
           :description="detailError" @retry="reloadDetail" />
@@ -258,11 +235,9 @@ const guideResource = useGuides({
         :placing="pinEditing.phase.value === 'placing'"
         @select-pin="selectPin" @pick="pinEditing.placeAt" @move-draft="pinEditing.moveTo">
         <MapDetailPanel v-if="selectedPin && pinEditing.phase.value === 'idle'" :key="selectedPin.id"
-          :pin="selectedPin" :number="selectedPinNumber" :expanded="placeExpanded" :guide-id="placeGuideId"
-          :guides="guideResource.guides.value" :guide-state="guideResource.state.value" :guide-error="guideResource.error.value"
-          :pins="pins" :editable="canEditPins" @close="closePlace" @expand="placeExpanded = true"
-          @collapse="placeExpanded = false" @open-guide="placeGuideId = $event" @back="placeGuideId = ''"
-          @retry-guides="guideResource.reload" @edit-pin="editPin(selectedPin.id)" @focus-pin="focusPin" />
+          :pin="selectedPin" :number="selectedPinNumber" :expanded="placeExpanded" :editable="canEditPins"
+          @close="closePlace" @expand="placeExpanded = true" @collapse="placeExpanded = false"
+          @edit-pin="editPin(selectedPin.id)" />
       </BasemapViewport>
     </div>
   </div>

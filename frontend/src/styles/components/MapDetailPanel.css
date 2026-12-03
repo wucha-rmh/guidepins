@@ -15,14 +15,3 @@
 /* 披露按钮会切换前景与背景角色，直接切换避免过渡瞬间文字与底色相同。 */
 .place-card-actions .button { transition: none; }
 .place-card .text-link { padding: 4px 0; border: 0; color: var(--accent); background: transparent; font-size: .875rem; line-height: 1.6; text-align: left; }
-.place-sources { display: grid; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-.place-sources h3 { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; font-weight: 500; line-height: 1.6; }
-.place-sources h3 span { color: var(--muted); font-size: .75rem; font-weight: 400; }
-.place-source-list { display: grid; gap: 4px; }
-.place-source { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: transparent; font-size: .875rem; line-height: 1.7; text-align: left; }
-.place-source:hover { background: var(--surface); border-color: var(--control-line); }
-.place-source span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.place-source span:last-child { color: var(--muted); }
-.place-guide-title { margin: 12px 0 16px; font-size: 1rem; line-height: 1.7; font-weight: 500; overflow-wrap: anywhere; }
-.place-feedback { display: grid; gap: 8px; color: #8b352a; font-size: .875rem; line-height: 1.7; overflow-wrap: anywhere; }
-.place-card .guide-body-text { font-size: .875rem; }

@@ -60,7 +60,7 @@ class AvatarIntegrationTest {
         reset(accounts, files);
         try (var connection = DriverManager.getConnection(System.getenv("GUIDEPINS_TEST_DB_URL"), "guidepins_test_owner", "");
              var statement = connection.createStatement()) {
-            statement.execute("TRUNCATE pin_guide, guide, map_pin, travel_map, auth_session, user_account, city");
+            statement.execute("TRUNCATE map_pin, travel_map, auth_session, user_account, city");
         }
         Files.createDirectories(DIRECTORY);
         try (var children = Files.list(DIRECTORY)) {

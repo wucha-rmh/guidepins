@@ -4,11 +4,10 @@ import { createBasemapStyle } from '../src/lib/basemap/style'
 import { registerMetroStationIcon } from '../src/lib/basemap/metroStationIcon'
 import type { City } from '../src/types/city'
 import type { MapPin } from '../src/types/publicMap'
-import type { GuideDetail } from '../src/types/guideEditing'
 
 declare const __OFFLINE_WORKER__: string
 interface OfflineData {
-  snapshot: { version: number; name: string; exportedAt: string; mapUpdatedAt: string; city: City; pins: MapPin[]; guides: GuideDetail[] }
+  snapshot: { version: number; name: string; exportedAt: string; mapUpdatedAt: string; city: City; pins: MapPin[] }
   basemap: { tiles: Record<string, number>; blobs: string[]; compression: number; minZoom: number;
     overviewZoom: number; detailZoom: number; coverage: { west: number; south: number; east: number; north: number }[] }
 }
@@ -21,14 +20,14 @@ async function unzip(bytes: Uint8Array): Promise<ArrayBuffer> {
   return new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 }
 
-/** 仅从内嵌数据读取。所有业务文本用 textContent，避免攻略内容成为可执行 HTML。 */
+/** 从内嵌数据读取地图和图钉。通过 textContent 把地点说明作为纯文本展示。 */
 async function start() {
   if (!globalThis.DecompressionStream) throw new Error('请使用较新版本的 Edge 或 Chrome 打开此文件。')
   const encoded = byId('payload').textContent!.trim()
   byId('payload').remove()
   const data: OfflineData = JSON.parse(new TextDecoder().decode(await unzip(fromBase64(encoded))))
   const { snapshot, basemap } = data
-  if (snapshot.version !== 1 || snapshot.city.code !== '320100') throw new Error('离线文件版本或城市不受支持。')
+  if (snapshot.version !== 2) throw new Error('离线文件版本不受支持。')
   byId('title').textContent = snapshot.name
   document.title = `${snapshot.name} · 南京离线地图`
   byId('time').textContent = `保存于 ${new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(snapshot.exportedAt))}`
@@ -87,7 +86,7 @@ async function start() {
   map.on('dataloading', () => byId('map').setAttribute('aria-busy', 'true'))
   map.on('error', event => { failed = true; byId('map').setAttribute('aria-busy', 'false'); byId('status').textContent = `地图绘制失败：${event.error.message}`; byId('status').className = 'error' })
   map.on('webglcontextlost', () => { failed = true; byId('map').setAttribute('aria-busy', 'false'); byId('status').textContent = '地图绘制已中断，请重新打开此文件。' })
-  map.on('idle', () => { byId('map').setAttribute('aria-busy', 'false'); if (!failed) byId('status').textContent = `离线可用 · ${snapshot.pins.length} 个地点 · ${snapshot.guides.length} 篇攻略` })
+  map.on('idle', () => { byId('map').setAttribute('aria-busy', 'false'); if (!failed) byId('status').textContent = `离线可用 · ${snapshot.pins.length} 个地点` })
   const controls = new globalThis.Map<string, HTMLButtonElement[]>()
   let popup: Popup | undefined
   function select(pin: MapPin, fly = true) {
@@ -99,34 +98,12 @@ async function start() {
     popup = new Popup({ maxWidth: '280px' }).setLngLat([pin.longitude, pin.latitude]).setDOMContent(content).addTo(map)
     if (fly) map.flyTo({ center: [pin.longitude, pin.latitude], zoom: 16, duration: 400 })
   }
-  const guides = new globalThis.Map<string, HTMLDetailsElement>()
-  for (const guide of snapshot.guides) {
-    const element = document.createElement('details')
-    element.append(textElement('summary', guide.title), textElement('p', guide.body, 'body'))
-    if (guide.sourceUrl && /^https?:\/\//i.test(guide.sourceUrl)) {
-      const link = document.createElement('a'); link.href = guide.sourceUrl; link.textContent = '查看出处原文（需联网）'; link.target = '_blank'; link.rel = 'noopener noreferrer'; element.append(link)
-    }
-    const stops = document.createElement('div'); stops.className = 'guide-stops'
-    for (const stop of [...guide.pins].sort((a, b) => a.position - b.position)) {
-      const pin = snapshot.pins.find(item => item.id === stop.pinId)
-      if (!pin) continue
-      const button = textElement('button', `${stop.position + 1}. ${pin.name}`)
-      button.onclick = () => select(pin); stops.append(button)
-    }
-    element.append(stops); guides.set(guide.id, element); byId('guides').append(element)
-  }
-  if (!snapshot.guides.length) byId('guides').append(textElement('p', '这张地图暂无攻略。', 'hint'))
   snapshot.pins.forEach((pin, index) => {
     const item = document.createElement('li')
     const button = document.createElement('button'); button.textContent = pin.name; button.setAttribute('aria-pressed', 'false'); button.onclick = () => select(pin)
     item.append(button)
     if (pin.description) item.append(textElement('p', pin.description, 'description'))
-    const sources = document.createElement('div'); sources.className = 'sources'
-    for (const guide of snapshot.guides.filter(guide => guide.pins.some(stop => stop.pinId === pin.id))) {
-      const source = textElement('button', guide.title)
-      source.onclick = () => { const target = guides.get(guide.id)!; target.open = true; target.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }; sources.append(source)
-    }
-    item.append(sources); byId('pins').append(item)
+    byId('pins').append(item)
     const markerButton = document.createElement('button'); markerButton.className = 'pin-marker'; markerButton.textContent = String(index + 1)
     markerButton.setAttribute('aria-label', `${index + 1}. ${pin.name}`); markerButton.setAttribute('aria-pressed', 'false'); markerButton.onclick = () => select(pin, false)
     controls.set(pin.id, [button, markerButton]); new Marker({ element: markerButton }).setLngLat([pin.longitude, pin.latitude]).addTo(map)

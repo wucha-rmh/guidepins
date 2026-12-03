@@ -111,9 +111,7 @@ try:
         map_id = travel["id"]
         points = []
         for name, lon, lat in [("夫子庙", 118.79, 32.02), ("新街口", 118.79, 32.045), ("玄武湖", 118.8, 32.08)]:
-            points.append(write("POST", f"/api/maps/{map_id}/pins", {"name": name, "description": "沿途说明 <script>window.injected=true</script>", "longitude": lon, "latitude": lat}))
-        guide = write("POST", f"/api/maps/{map_id}/guides", {"title": "南京半日", "body": "先到玄武湖，再去夫子庙。\n正文 </script><script>window.injected=true</script>", "sourceUrl": "https://example.test/source"})
-        write("PUT", f"/api/maps/{map_id}/guides/{guide['id']}/pins", {"pinIds": [points[2]["id"], points[0]["id"], points[1]["id"]]})
+            write("POST", f"/api/maps/{map_id}/pins", {"name": name, "description": "沿途说明 <script>window.injected=true</script>", "longitude": lon, "latitude": lat})
         page = context.new_page()
         online_errors = []
         page.on("pageerror", lambda error: online_errors.append(str(error)))
@@ -193,10 +191,9 @@ try:
             assert offline.locator("#pins > li").count() == 3
             offline.locator("#pins > li > button").filter(has_text="夫子庙").click()
             expect(offline.locator(".maplibregl-popup-content h3")).to_have_text("夫子庙")
-            offline.locator("#pins .sources button").first.click()
-            assert offline.locator("#guides details").first.get_attribute("open") is not None
-            assert offline.locator(".guide-stops button").all_text_contents() == ["1. 玄武湖", "2. 夫子庙", "3. 新街口"]
-            offline.get_by_role("button", name="1. 玄武湖", exact=True).click()
+            expect(offline.locator("#guides")).to_have_count(0)
+            expect(offline.locator(".maplibregl-popup-content p")).to_have_text("沿途说明 <script>window.injected=true</script>")
+            offline.locator("#pins > li > button").filter(has_text="玄武湖").click()
             expect(offline.locator(".maplibregl-popup-content h3")).to_have_text("玄武湖")
             expect(offline.locator("#map")).to_have_attribute("aria-busy", "false", timeout=60000)
             assert offline.evaluate("window.injected") is None
@@ -219,9 +216,9 @@ try:
             assert not errors, errors
             assert not external, external
             summary["browsers"][channel] = {"offlineOpen": True, "reload": True, "emptyMap": True,
-                                             "pinGuideOrder": True, "externalRequests": external, "scriptErrors": errors}
+                                             "pinDetails": True, "externalRequests": external, "scriptErrors": errors}
             browser.close()
-            print(f"{channel} 断网打开、缩放、图钉攻略联动和空地图通过", flush=True)
+            print(f"{channel} 断网打开、缩放、图钉说明和空地图通过", flush=True)
     (RESULT / "results.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False), flush=True)
 finally:

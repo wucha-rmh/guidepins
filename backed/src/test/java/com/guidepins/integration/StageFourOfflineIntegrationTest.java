@@ -41,7 +41,7 @@ class StageFourOfflineIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired AuthService auth;
-    UUID owner, other, admin, publicMap, privateMap, firstPin, secondPin, guide;
+    UUID owner, other, admin, publicMap, privateMap, firstPin, secondPin;
 
     @DynamicPropertySource static void basemap(DynamicPropertyRegistry registry) throws Exception {
         String realRoot = System.getenv("GUIDEPINS_OFFLINE_REAL_BASEMAP_ROOT");
@@ -61,14 +61,14 @@ class StageFourOfflineIntegrationTest {
     @BeforeEach void prepare() throws Exception {
         try (var connection = ownerConnection()) {
             var sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-            sql.execute("TRUNCATE public.pin_guide, public.guide, public.map_pin, public.travel_map, public.auth_session, public.user_account, public.city");
+            sql.execute("TRUNCATE public.map_pin, public.travel_map, public.auth_session, public.user_account, public.city");
             sql.update("INSERT INTO city(id,code,name,basemap_path,west,south,east,north) VALUES (?, '320100','南京','/maps/320100.pmtiles',118.3,31.2,119.2,32.6)", CITY);
         }
         owner = auth.register("owner@example.test", null, PASSWORD).id();
         other = auth.register("other@example.test", null, PASSWORD).id();
         admin = auth.register("admin@example.test", null, PASSWORD).id();
         publicMap = UUID.randomUUID(); privateMap = UUID.randomUUID();
-        firstPin = UUID.randomUUID(); secondPin = UUID.randomUUID(); guide = UUID.randomUUID();
+        firstPin = UUID.randomUUID(); secondPin = UUID.randomUUID();
         try (var connection = ownerConnection()) {
             var sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
             sql.update("UPDATE user_account SET role='admin' WHERE id=?", admin);
@@ -76,8 +76,6 @@ class StageFourOfflineIntegrationTest {
                     publicMap,CITY,owner,privateMap,CITY,owner);
             sql.update("INSERT INTO map_pin(id,map_id,name,description,longitude,latitude) VALUES (?,?,'夫子庙','沿河慢走',118.79,32.02),(?,?,'新街口','<script>window.injected=true</script>',118.79,32.045)",
                     firstPin,publicMap,secondPin,publicMap);
-            sql.update("INSERT INTO guide(id,map_id,title,body,source_url) VALUES (?,?,'秦淮半日','正文 </script><script>window.injected=true</script>','https://example.test/source')",guide,publicMap);
-            sql.update("INSERT INTO pin_guide(guide_id,pin_id,position) VALUES (?,?,0),(?,?,1)",guide,secondPin,guide,firstPin);
         }
     }
 
@@ -98,11 +96,12 @@ class StageFourOfflineIntegrationTest {
                 .andExpect(header().exists("Content-Disposition"))
                 .andExpect(content().contentTypeCompatibleWith("text/html")).andReturn().getResponse();
         byte[] bytes = response.getContentAsByteArray(); JsonNode payload = unpack(bytes);
-        assertEquals(1, payload.at("/snapshot/version").asInt());
+        assertEquals(2, payload.at("/snapshot/version").asInt());
         assertEquals(2, payload.at("/snapshot/pins").size());
-        assertEquals(1, payload.at("/snapshot/guides").size());
-        assertEquals(secondPin.toString(),payload.at("/snapshot/guides/0/pins/0/pinId").asText());
-        assertEquals(firstPin.toString(),payload.at("/snapshot/guides/0/pins/1/pinId").asText());
+        assertFalse(payload.at("/snapshot").has("guides"));
+        assertEquals(firstPin.toString(), payload.at("/snapshot/pins/0/id").asText());
+        assertEquals(secondPin.toString(), payload.at("/snapshot/pins/1/id").asText());
+        assertFalse(payload.at("/snapshot/pins/0").has("guides"));
         assertTrue(payload.at("/basemap/tiles").size() >= 2);
         assertFalse(payload.toString().contains("owner@example.test"));
         assertFalse(payload.at("/snapshot").has("ownerId"));
@@ -119,7 +118,7 @@ class StageFourOfflineIntegrationTest {
         mvc.perform(get(path(privateMap)).cookie(cookie("admin@example.test"))).andExpect(status().isNotFound());
         var result = mvc.perform(get(path(privateMap)).cookie(cookie("owner@example.test"))).andExpect(status().isOk()).andReturn();
         var payload = unpack(result.getResponse().getContentAsByteArray());
-        assertEquals(0,payload.at("/snapshot/pins").size()); assertEquals(0,payload.at("/snapshot/guides").size());
+        assertEquals(0, payload.at("/snapshot/pins").size());
         Files.createDirectories(Path.of("target/offline-verification"));
         Files.write(Path.of("target/offline-verification/南京空地图.html"),result.getResponse().getContentAsByteArray());
         // 公共地图转私人后，新下载立即遵循新的可见性；已有文件仍是用户保存的快照。

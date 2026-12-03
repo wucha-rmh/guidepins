@@ -94,55 +94,6 @@ COMMENT ON COLUMN public.map_pin.description IS '可空的图钉说明';
 COMMENT ON COLUMN public.map_pin.longitude IS 'WGS84 经度';
 COMMENT ON COLUMN public.map_pin.latitude IS 'WGS84 纬度';
 
--- 阶段三：攻略挂在地图上，一篇攻略可提到多个图钉，一个图钉可被多篇攻略提到。
-CREATE TABLE public.guide (
-    id uuid NOT NULL DEFAULT gen_random_uuid(),
-    map_id uuid NOT NULL,
-    origin text NOT NULL DEFAULT 'manual',
-    title text NOT NULL,
-    body text NOT NULL,
-    source_url text,
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT guide_pkey PRIMARY KEY (id),
-    CONSTRAINT fk_guide_map FOREIGN KEY (map_id) REFERENCES public.travel_map(id) ON DELETE RESTRICT,
-    CONSTRAINT ck_guide_origin CHECK (origin IN ('manual', 'agent')),
-    CONSTRAINT ck_guide_title CHECK (char_length(btrim(title)) BETWEEN 1 AND 120),
-    CONSTRAINT ck_guide_body CHECK (char_length(btrim(body)) BETWEEN 1 AND 5000),
-    CONSTRAINT ck_guide_source_url CHECK (source_url IS NULL
-        OR (char_length(source_url) <= 2048 AND source_url ~ '^https?://[^[:space:]]+$')),
-    CONSTRAINT ck_guide_timestamps CHECK (updated_at >= created_at)
-);
-CREATE INDEX ix_guide_map_id ON public.guide(map_id, created_at, id);
-COMMENT ON COLUMN public.guide.id IS '攻略条目业务 UUID';
-COMMENT ON COLUMN public.guide.map_id IS '所属地图 UUID，外键关联 travel_map.id，删地图前必须先删攻略';
-COMMENT ON COLUMN public.guide.origin IS '攻略来源：manual 手动录入，agent 由外部链接抓取生成';
-COMMENT ON COLUMN public.guide.title IS '攻略标题或摘录名，1 至 120 字符';
-COMMENT ON COLUMN public.guide.body IS '攻略正文或摘录，1 至 5000 字符';
-COMMENT ON COLUMN public.guide.source_url IS '可选的来源链接，必须以 http:// 或 https:// 开头';
-COMMENT ON COLUMN public.guide.created_at IS '攻略录入时间点';
-COMMENT ON COLUMN public.guide.updated_at IS '攻略内容最近一次实际修改成功的时点';
-
-CREATE TABLE public.pin_guide (
-    id uuid NOT NULL DEFAULT gen_random_uuid(),
-    guide_id uuid NOT NULL,
-    pin_id uuid NOT NULL,
-    position integer NOT NULL DEFAULT 0,
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT pin_guide_pkey PRIMARY KEY (id),
-    CONSTRAINT fk_pin_guide_guide FOREIGN KEY (guide_id) REFERENCES public.guide(id) ON DELETE CASCADE,
-    CONSTRAINT fk_pin_guide_pin FOREIGN KEY (pin_id) REFERENCES public.map_pin(id) ON DELETE CASCADE,
-    CONSTRAINT uq_pin_guide_guide_pin UNIQUE (guide_id, pin_id),
-    CONSTRAINT ck_pin_guide_position CHECK (position >= 0)
-);
-CREATE INDEX ix_pin_guide_guide_position ON public.pin_guide(guide_id, "position", id);
-CREATE INDEX ix_pin_guide_pin_id ON public.pin_guide(pin_id);
-COMMENT ON COLUMN public.pin_guide.id IS '攻略与图钉关联行业务 UUID';
-COMMENT ON COLUMN public.pin_guide.guide_id IS '所关联的攻略 UUID，外键关联 guide.id，删攻略时级联删除';
-COMMENT ON COLUMN public.pin_guide.pin_id IS '被提到的图钉 UUID，外键关联 map_pin.id，删图钉时级联删除';
-COMMENT ON COLUMN public.pin_guide.position IS '该图钉在本篇攻略中的站序，从 0 开始，拖动排序时整体重写';
-COMMENT ON COLUMN public.pin_guide.created_at IS '关联建立时间点';
-
 CREATE ROLE guidepins_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 GRANT USAGE ON SCHEMA public TO guidepins_app;
 GRANT SELECT ON public.city, public.user_account, public.auth_session, public.travel_map, public.map_pin TO guidepins_app;
@@ -154,5 +105,3 @@ GRANT INSERT (city_id, owner_id, name, visibility), UPDATE (name, visibility, up
     ON public.travel_map TO guidepins_app;
 -- 阶段三图钉编辑只放开 map_pin 的整表写入；权限条件仍由 SQL 语句校验。
 GRANT INSERT, UPDATE, DELETE ON public.map_pin TO guidepins_app;
--- 阶段三攻略与出处同样整表读写，可见性与写权限仍由 SQL 语句校验。
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.guide, public.pin_guide TO guidepins_app;

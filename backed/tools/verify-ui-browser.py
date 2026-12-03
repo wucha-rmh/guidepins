@@ -130,8 +130,6 @@ try:
             ("夫子庙", 118.76, 32.02, "从秦淮河畔开始散步，沿着石板路走进老街。傍晚灯亮以后，可以在河边稍作停留。"),
             ("新街口", 118.80, 32.05, None), ("玄武湖", 118.84, 32.08, "留出一段时间沿湖慢走，看看城墙与水面。")]:
             points.append(write("POST", f"/api/maps/{map_id}/pins", {"name": name, "description": description, "longitude": lon, "latitude": lat}))
-        guide = write("POST", f"/api/maps/{map_id}/guides", {"title": "南京沿河半日", "body": "先去玄武湖散步，再沿秦淮河走到夫子庙。\n在喜欢的街角停一停，把这半天留给慢慢走。", "sourceUrl": "https://example.test/nanjing"})
-        write("PUT", f"/api/maps/{map_id}/guides/{guide['id']}/pins", {"pinIds": [points[2]["id"], points[0]["id"]]})
         empty = write("POST", f"/api/cities/{CITY}/maps", {"name": "待出发的地图", "visibility": "public"})
         map_url = f"{origin}/#/cities/{CITY}/maps/{map_id}"
         context = browser.new_context(viewport={"width": 1440, "height": 900})
@@ -355,17 +353,14 @@ try:
             expect(page.locator(".maplibregl-popup")).to_have_count(0)
             page.get_by_role("button", name="展开详情", exact=True).click()
             expect(page.locator(".place-description")).to_have_text(points[0]["description"])
-            page.locator(".place-source").click()
-            expect(page.locator(".place-card .guide-body-text")).to_have_text(guide["body"])
-            assert page.locator(".place-card .guide-source a").get_attribute("href") == guide["sourceUrl"]
-            assert page.locator(".place-card .guide-pin-link").all_text_contents() == ["玄武湖", "夫子庙"]
-            page.get_by_role("button", name="返回地点详情", exact=False).click()
-            expect(page.locator(".place-description")).to_be_visible()
+            expect(page.locator(".place-sources")).to_have_count(0)
+            page.get_by_role("button", name="收起详情", exact=True).click()
+            expect(page.locator(".place-summary")).to_be_visible()
             click_pin(1)
             expect(page.get_by_role("button", name="展开详情", exact=True)).to_be_visible()
             expect(page.locator(".place-description")).to_have_count(0)
             page.get_by_role("button", name="展开详情", exact=True).click()
-            expect(page.locator(".place-card")).to_contain_text("暂未关联攻略")
+            expect(page.locator(".place-card")).to_contain_text("这个地点暂时没有说明")
             page.keyboard.press("Escape")
             expect(page.locator(".place-card")).to_have_count(0)
             assert page.locator(".maplibregl-canvas").evaluate("el => el === document.activeElement")
@@ -373,17 +368,7 @@ try:
             frame = page.locator(".basemap-canvas").bounding_box()
             page.mouse.click(frame["x"] + frame["width"] - 100, frame["y"] + frame["height"] - 100)
             expect(page.locator(".place-card")).to_have_count(0)
-            check("摘要→详情→攻略→返回、切换复位、空说明、Esc与空白关闭、焦点恢复")
-
-            # 请求失败恢复仍在当前地点卡片内，避免卡片静默为空。
-            page.route("**/guides", lambda route: route.fulfill(status=503, content_type="application/json", body=json.dumps({"code": 503, "message": "攻略暂不可用", "data": None})))
-            ready_map(); click_pin(0)
-            page.get_by_role("button", name="展开详情", exact=True).click(); page.locator(".place-source").click()
-            expect(page.locator(".place-feedback")).to_contain_text("攻略暂不可用")
-            page.unroute("**/guides")
-            page.locator(".place-feedback").get_by_role("button", name="重新加载").click()
-            expect(page.locator(".place-card .guide-body-text")).to_be_visible()
-            check("攻略加载失败与原位重试")
+            check("摘要与详情切换、空说明、Esc与空白关闭、焦点恢复")
 
             # 通过真实表单登录，保留登录前地图回跳。
             page.goto(origin + "/#/auth?redirect=" + f"/cities/{CITY}/maps/{map_id}")
@@ -438,12 +423,6 @@ try:
             expect(page.locator(".place-card")).to_have_count(0)
             check("收起侧栏后编辑自动展开、取消、新增与删除")
 
-            page.locator(".guide-item-edit").click()
-            before = page.locator(".guide-link-name").all_text_contents()
-            page.locator(".guide-link-item").first.get_by_role("button", name="下移 玄武湖", exact=True).click()
-            assert page.locator(".guide-link-name").all_text_contents() == list(reversed(before))
-            page.get_by_role("button", name="保存攻略", exact=True).click()
-            expect(page.locator(".guide-item-title")).to_have_text(guide["title"])
             page.locator("#managed-map-name").fill("南京沿河慢慢逛 · 已核对")
             page.get_by_role("button", name="保存名称", exact=True).click()
             expect(page.locator(".current-map-name")).to_have_text("南京沿河慢慢逛 · 已核对")
@@ -456,7 +435,7 @@ try:
             page.get_by_role("button", name="下载离线地图", exact=True).click()
             expect(page.locator(".offline-error")).to_contain_text("测试下载失败")
             page.unroute("**/offline")
-            check("攻略站序保存、地图重命名、个人主页与我的地图、离线下载入口错误反馈")
+            check("地图重命名、个人主页与我的地图、离线下载入口错误反馈")
 
             # 长文本及 HTML 均以文本显示，卡片在自己的滚动区中阅读。
             long_name = "玄武湖边的一段很长很长的城市散步记录" * 5
@@ -495,10 +474,10 @@ try:
             page.on("pageerror", lambda error: summary["scriptErrors"].append(str(error)))
             verify_metro_display()
             ready_map(); click_pin(0)
-            page.get_by_role("button", name="展开详情", exact=True).click(); page.locator(".place-source").click()
-            expect(page.locator(".place-card .guide-body-text")).to_be_visible()
+            page.get_by_role("button", name="展开详情", exact=True).click()
+            expect(page.locator(".place-description")).to_have_text(updated_description)
             chrome.close(); page = edge_page
-            check("Chrome真实地图点选、详情与攻略阅读")
+            check("Chrome真实地图点选与地点详情")
 
         if not visual_only:
             # 独立个人页面承接账号操作，先核对登录、回跳与状态边界。
@@ -722,8 +701,6 @@ try:
             page.screenshot(animations="disabled", path=str(RESULT / f"地点摘要-{width}.png"))
             page.get_by_role("button", name="展开详情", exact=True).click()
             page.screenshot(animations="disabled", path=str(RESULT / f"地点详情-{width}.png"))
-            page.locator(".place-source").click()
-            page.screenshot(animations="disabled", path=str(RESULT / f"地点攻略-{width}.png"))
             size_before = page.locator(".basemap-canvas").bounding_box()["width"]
             page.locator(".sidebar-toggle").click()
             expect(page.locator(".map-sidebar")).to_be_hidden()

@@ -69,13 +69,10 @@ watch(() => props.draftPin, (draftPin) => basemap?.setDraftPin(draftPin))
 watch(() => props.placing, (placing) => basemap?.setPicking(placing))
 watch(metroDisplay, (value) => basemap?.setMetroDisplay(value))
 
-function flyToPin(pinId: string) {
-  basemap?.flyToPin(pinId)
-}
 function focusCanvas() {
   container.value?.querySelector('canvas')?.focus({ preventScroll: true })
 }
-defineExpose({ flyToPin, focusCanvas })
+defineExpose({ focusCanvas })
 
 onMounted(load)
 watch(() => props.city, load)

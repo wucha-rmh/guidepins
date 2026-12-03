@@ -33,7 +33,7 @@ await writeFile(resolve(output, 'viewer.html'), `<!doctype html>
 <body><header><strong>拾点地图</strong><h1 id="title">正在打开离线地图</h1><span id="time"></span></header>
 <main><aside><p id="status" role="status">正在读取本地内容…</p><p class="hint">南京全市简图 · 地点周边约 2 公里含详细底图。虚线框表示详细瓦片覆盖区域，范围外保留全市概况。</p>
 <div class="tools"><button id="all">查看全市</button><button id="places">查看全部地点</button></div>
-<h2>沿途地点</h2><ol id="pins"></ol><h2>攻略与出处</h2><div id="guides"></div></aside>
+<h2>地图地点</h2><ol id="pins"></ol></aside>
 <div id="map" aria-label="南京离线地图"></div></main>
 <script id="payload" type="application/octet-stream">__GUIDEPINS_PAYLOAD__</script>
 <script id="viewer-code" type="application/octet-stream">${viewerCode}</script>

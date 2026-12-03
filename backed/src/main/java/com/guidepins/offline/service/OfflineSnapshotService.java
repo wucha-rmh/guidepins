@@ -6,7 +6,6 @@ import com.guidepins.exception.ApiException;
 import com.guidepins.exception.ResourceNotFoundException;
 import com.guidepins.offline.domain.OfflineSnapshot;
 import com.guidepins.publicmap.mapper.PublicMapDataMapper;
-import com.guidepins.publicmap.service.GuideService;
 import java.time.Clock;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OfflineSnapshotService {
     @Autowired private PublicMapDataMapper maps;
-    @Autowired private GuideService guides;
     @Autowired private CityService cities;
     @Autowired private Clock clock;
 
@@ -30,7 +28,8 @@ public class OfflineSnapshotService {
                 .orElseThrow(() -> new ResourceNotFoundException("地图不存在或不可访问"));
         var city = cities.get(map.cityId());
         if (!"320100".equals(city.code())) throw new ApiException(HttpStatus.BAD_REQUEST, "目前仅支持南京地图离线下载");
-        return new OfflineSnapshot(1, map.id(), map.name(), map.updatedAt(), clock.instant(), city,
-                maps.findPinsByMapId(mapId, viewerId), guides.list(mapId, viewer));
+        // 版本 2 的内容只包含地图和图钉，由同批构建的离线查看器读取。
+        return new OfflineSnapshot(2, map.id(), map.name(), map.updatedAt(), clock.instant(), city,
+                maps.findPinsByMapId(mapId, viewerId));
     }
 }

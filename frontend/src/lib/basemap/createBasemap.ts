@@ -1,6 +1,6 @@
 import {
   LngLatBounds, Map, NavigationControl, ScaleControl, addProtocol, removeProtocol, setWorkerUrl,
-  type GeoJSONSource, type LngLatBoundsLike, type LngLatLike, type FilterSpecification,
+  type GeoJSONSource, type LngLatBoundsLike, type FilterSpecification,
 } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { FetchSource, PMTiles, Protocol } from 'pmtiles'
@@ -171,7 +171,6 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
   resizeObserver.observe(container)
   watchLoading()
 
-  let currentPins: MapPin[] = []
   return {
     /** 可在底图加载前设置；重试或切城后在图层就绪时应用最近一次选择。 */
     setMetroDisplay(value: MetroDisplayOptions) {
@@ -182,7 +181,6 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
     /** 回到主城区首屏；从全市轮廓切回街区细节。 */
     fitUrban: () => map.flyTo({ center: urban.center, zoom: urban.zoom, duration: 600 }),
     setPins(nextPins: MapPin[], selectedId: string) {
-      currentPins = nextPins
       pinOverlay.update(nextPins, selectedId)
     },
     /** 编辑中的草稿位置；传 null 清除虚线圆环。 */
@@ -199,12 +197,6 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
       const target = new LngLatBounds()
       for (const pin of nextPins) target.extend([pin.longitude, pin.latitude])
       map.fitBounds(target, { padding: 96, maxZoom: 16, duration: 300 })
-    },
-    flyToPin(pinId: string) {
-      const pin = currentPins.find((item) => item.id === pinId)
-      if (!pin || disposed) return
-      const center: LngLatLike = [pin.longitude, pin.latitude]
-      map.flyTo({ center, zoom: Math.max(map.getZoom(), 16), duration: 600 })
     },
     destroy() {
       disposed = true
