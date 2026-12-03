@@ -93,6 +93,7 @@ onScopeDispose(() => basemap?.destroy())
       <button class="button button--secondary" type="button" :disabled="state !== 'ready'"
         @click="basemap?.fitCity()">查看全市</button>
     </div>
+    <slot v-if="state === 'ready'" name="pin-tools" />
     <MapDisplayControl v-if="hasMetroLayers(city.code)" :model-value="metroDisplay" :disabled="state !== 'ready'"
       :lines="metroLinesFor(city.code)" @update:model-value="setMetroDisplay" />
     <p v-if="placing && state === 'ready'" class="map-placing-hint" role="status">

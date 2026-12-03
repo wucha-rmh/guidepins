@@ -43,9 +43,3 @@ export function validateMapName(name: string): string {
   if (!value || value.length > 120) throw new Error('地图名称需为 1 至 120 个字符。')
   return value
 }
-
-export function formatMapTime(value: string) {
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-  }).format(new Date(value))
-}

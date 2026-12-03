@@ -27,6 +27,7 @@ export function isMapPin(value: unknown): value is MapPin {
   if (!isRecord(value) || !isNonEmptyString(value.id) || !isNonEmptyString(value.name)) return false
   // 说明允许为空，但出现时必须是字符串，避免把模板内容直接注入界面。
   if (value.description !== null && typeof value.description !== 'string') return false
+  if (value.imageUrl != null && typeof value.imageUrl !== 'string') return false
   const { longitude, latitude } = value
   return typeof longitude === 'number' && typeof latitude === 'number' &&
     Number.isFinite(longitude) && Number.isFinite(latitude) &&

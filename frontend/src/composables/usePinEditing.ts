@@ -1,12 +1,12 @@
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { errorMessage } from '../api/client'
 import { useAuth } from './useAuth'
 import type { MapPin } from '../types/publicMap'
 import {
   createPin, deletePin, normalizeCoordinates, updatePin,
-  validatePinCoordinates, validatePinDescription, validatePinName,
+  validatePinCoordinates, validatePinDescription, validatePinImageUrl, validatePinName,
 } from '../api/pinEditing'
-import type { PinCoordinates, PinEditingTarget } from '../types/pinEditing'
+import type { PinCoordinates, PinEditingTarget, PinFields } from '../types/pinEditing'
 
 /** 编辑流程的三个阶段：idle 不编辑，placing 等在地图上点位置，editing 在表单里确认。 */
 export type PinEditingPhase = 'idle' | 'placing' | 'editing'
@@ -20,14 +20,15 @@ interface Options {
 }
 
 /**
- * 图钉编辑的业务状态：只负责阶段、草稿坐标与写请求，
- * 表单字段由面板自己持有，界面与数据访问互不混杂。
+ * 图钉编辑状态独立于浮窗，窗口缩放导致外框重建时继续保留表单草稿。
  */
 export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
   const auth = useAuth()
   const phase = ref<PinEditingPhase>('idle')
   const target = shallowRef<PinEditingTarget | null>(null)
   const coordinates = shallowRef<PinCoordinates | null>(null)
+  const fields = ref<PinFields>({ name: '', description: '', imageUrl: '' })
+  const confirmingDelete = ref(false)
   const busy = ref(false)
   const error = ref('')
   const notice = ref('')
@@ -40,10 +41,19 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
   }
 
   function close() {
+    editingMapId = ''
     phase.value = 'idle'
     target.value = null
     coordinates.value = null
+    fields.value = { name: '', description: '', imageUrl: '' }
+    confirmingDelete.value = false
   }
+
+  function discard() {
+    close()
+    clearMessages()
+  }
+  watch(mapId, discard, { flush: 'sync' })
 
   function cancel() {
     if (busy.value) return
@@ -54,10 +64,8 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
 
   function startPlacing() {
     if (busy.value) return
-    clearMessages()
+    discard()
     editingMapId = mapId()
-    target.value = null
-    coordinates.value = null
     phase.value = 'placing'
   }
 
@@ -71,10 +79,11 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
 
   function startEditing(pin: MapPin) {
     if (busy.value) return
-    clearMessages()
+    discard()
     editingMapId = mapId()
     target.value = { kind: 'edit', pinId: pin.id }
     coordinates.value = { longitude: pin.longitude, latitude: pin.latitude }
+    fields.value = { name: pin.name, description: pin.description ?? '', imageUrl: pin.imageUrl ?? '' }
     phase.value = 'editing'
   }
 
@@ -84,7 +93,7 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     coordinates.value = normalizeCoordinates(point)
   }
 
-  async function save(name: string, description: string) {
+  async function save() {
     if (busy.value || phase.value !== 'editing' || !target.value || !coordinates.value) return
     if (auth.state.value !== 'ready' || !auth.user.value) {
       error.value = '登录状态已失效，请重新登录后再保存。'
@@ -92,12 +101,14 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     }
     const currentMapId = mapId()
     if (currentMapId !== editingMapId) { close(); return }
-    let payload: { name: string; description: string | null; coordinates: PinCoordinates }
+    let payload: PinCoordinates & { name: string; description: string | null; imageUrl: string }
     try {
+      const { name, description, imageUrl } = fields.value
       payload = {
         name: validatePinName(name),
         description: validatePinDescription(description),
-        coordinates: validatePinCoordinates(coordinates.value.longitude, coordinates.value.latitude),
+        imageUrl: validatePinImageUrl(imageUrl),
+        ...validatePinCoordinates(coordinates.value.longitude, coordinates.value.latitude),
       }
     } catch (cause) {
       error.value = errorMessage(cause)
@@ -109,14 +120,14 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     const editing = target.value
     try {
       const result = editing.kind === 'create'
-        ? await createPin(currentMapId, payload.name, payload.description, payload.coordinates)
-        : await updatePin(currentMapId, editing.pinId, payload.name, payload.description, payload.coordinates)
-      if (mapId() !== currentMapId) return
+        ? await createPin(currentMapId, payload)
+        : await updatePin(currentMapId, editing.pinId, payload)
+      if (editingMapId !== currentMapId) return
       close()
       notice.value = editing.kind === 'create' ? '图钉已添加。' : '图钉已保存。'
       onSaved(result, editing.kind === 'create' ? 'create' : 'edit')
     } catch (cause) {
-      if (mapId() !== currentMapId) return
+      if (editingMapId !== currentMapId) return
       error.value = errorMessage(cause)
       auth.handleAuthError(cause)
     } finally {
@@ -138,12 +149,12 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     notice.value = ''
     try {
       await deletePin(currentMapId, pinId)
-      if (mapId() !== currentMapId) return
+      if (editingMapId !== currentMapId) return
       close()
       notice.value = '图钉已删除。'
       onDeleted(pinId)
     } catch (cause) {
-      if (mapId() !== currentMapId) return
+      if (editingMapId !== currentMapId) return
       error.value = errorMessage(cause)
       auth.handleAuthError(cause)
     } finally {
@@ -151,5 +162,8 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     }
   }
 
-  return { phase, target, coordinates, busy, error, notice, startPlacing, placeAt, startEditing, moveTo, cancel, save, remove }
+  return {
+    phase, target, coordinates, fields, confirmingDelete, busy, error, notice,
+    startPlacing, placeAt, startEditing, moveTo, cancel, discard, save, remove,
+  }
 }

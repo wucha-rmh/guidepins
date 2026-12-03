@@ -6,6 +6,9 @@ import type { PinCoordinates } from '../types/pinEditing'
 // 图钉写入接口与前端校验。长度上限与后端 PinBody 保持一致，先拦一次再请求，避免不必要的往返。
 const NAME_LIMIT = 120
 const DESCRIPTION_LIMIT = 2000
+export const PIN_IMAGE_URL_LIMIT = 2048
+
+type PinWrite = PinCoordinates & { name: string; description: string | null; imageUrl: string }
 
 function pinRecord(value: unknown): MapPin {
   if (!isMapPin(value)) throw new Error('图钉数据格式有误，请刷新确认。')
@@ -13,21 +16,20 @@ function pinRecord(value: unknown): MapPin {
 }
 
 /** POST /api/maps/{mapId}/pins：在地图上新增一枚图钉。 */
-export async function createPin(mapId: string, name: string, description: string | null, coordinates: PinCoordinates) {
+export async function createPin(mapId: string, body: PinWrite) {
   const data = await apiRequest(`/api/maps/${encodeURIComponent(mapId)}/pins`, {
     method: 'POST',
-    body: { name, description, longitude: coordinates.longitude, latitude: coordinates.latitude },
+    body,
   })
   return pinRecord(data)
 }
 
-/** PATCH /api/maps/{mapId}/pins/{pinId}：整体替换名称、说明与坐标。 */
-export async function updatePin(mapId: string, pinId: string, name: string, description: string | null,
-  coordinates: PinCoordinates) {
+/** PATCH /api/maps/{mapId}/pins/{pinId}：保存名称、说明、坐标和图片链接。 */
+export async function updatePin(mapId: string, pinId: string, body: PinWrite) {
   const data = await apiRequest(
     `/api/maps/${encodeURIComponent(mapId)}/pins/${encodeURIComponent(pinId)}`, {
       method: 'PATCH',
-      body: { name, description, longitude: coordinates.longitude, latitude: coordinates.latitude },
+      body,
     })
   return pinRecord(data)
 }
@@ -50,6 +52,23 @@ export function validatePinDescription(description: string): string | null {
   if (!value) return null
   if (value.length > DESCRIPTION_LIMIT) throw new Error(`图钉说明不能超过 ${DESCRIPTION_LIMIT} 个字符。`)
   return value
+}
+
+/** 与后端约定空字符串清除图片，浏览器统一编码可用的链接。 */
+export function validatePinImageUrl(imageUrl: string): string {
+  const value = imageUrl.trim()
+  if (!value) return ''
+  let url: URL
+  try {
+    if (!/^https:\/\//i.test(value)) throw new Error()
+    url = new URL(value)
+  } catch {
+    throw new Error('请输入有效的 HTTPS 图片链接。')
+  }
+  if (url.username || url.password || url.href.length > PIN_IMAGE_URL_LIMIT) {
+    throw new Error('请输入有效的 HTTPS 图片链接。')
+  }
+  return url.href
 }
 
 export function validatePinCoordinates(longitude: number, latitude: number): PinCoordinates {

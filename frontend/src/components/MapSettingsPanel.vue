@@ -4,7 +4,7 @@ import { errorMessage } from '../api/client'
 import FormField from './FormField.vue'
 import { useAuth } from '../composables/useAuth'
 import type { PublicMapDetail } from '../types/publicMap'
-import { changeVisibility, formatMapTime, renameMap, validateMapName } from '../api/mapManagement'
+import { changeVisibility, renameMap, validateMapName } from '../api/mapManagement'
 import type { ManagedMap } from '../types/mapManagement'
 
 const props = defineProps<{ map: PublicMapDetail; owned?: ManagedMap; adminCanRename: boolean }>()
@@ -45,8 +45,8 @@ async function save(kind: 'name' | 'visibility') {
 </script>
 
 <template>
-  <section class="map-settings-panel" aria-labelledby="map-settings-heading">
-    <div class="panel-heading"><h2 id="map-settings-heading">{{ owned ? '管理地图' : '管理员维护' }}</h2><span v-if="owned" class="visibility-label">{{ owned.visibility === 'private' ? '私人' : '公开' }}</span></div>
+  <details class="map-settings-panel sidebar-disclosure">
+    <summary>{{ owned ? '管理地图' : '管理员维护' }}</summary>
     <p v-if="!owned" class="form-help">可维护公共地图名称，公开状态由所有者决定。</p>
     <form v-if="canRename" class="stack-form" @submit.prevent="save('name')">
       <FormField label="地图名称" control-id="managed-map-name">
@@ -64,6 +64,5 @@ async function save(kind: 'name' | 'visibility') {
     <p v-if="busy" class="form-help" role="status">正在保存…</p>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-if="success" class="form-success" role="status">{{ success }}</p>
-    <dl v-if="owned" class="map-times"><dt>创建时间</dt><dd>{{ formatMapTime(owned.createdAt) }}</dd><dt>最近更新</dt><dd>{{ formatMapTime(owned.updatedAt) }}</dd></dl>
-  </section>
+  </details>
 </template>

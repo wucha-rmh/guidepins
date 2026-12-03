@@ -8,11 +8,12 @@
         <result property="description" column="description"/>
         <result property="longitude" column="longitude"/>
         <result property="latitude" column="latitude"/>
+        <result property="imageUrl" column="image_url"/>
     </resultMap>
 
-    <sql id="pinColumns">p.id, p.map_id, p.name, p.description, p.longitude, p.latitude</sql>
+    <sql id="pinColumns">p.id, p.map_id, p.name, p.description, p.longitude, p.latitude, p.image_url</sql>
     <!-- INSERT 的 RETURNING 没有表别名，另列一份不带前缀的字段清单。 -->
-    <sql id="returnedPinColumns">id, map_id, name, description, longitude, latitude</sql>
+    <sql id="returnedPinColumns">id, map_id, name, description, longitude, latitude, image_url</sql>
 
     <!-- 地图详情只读取所属图钉，名称与 UUID 决定稳定顺序。 -->
     <select id="selectByMap" resultMap="mapPinRow">
@@ -38,8 +39,8 @@
 
     <!-- 新增图钉：所有者可写自己的地图，管理员可维护他人的公开地图，私有地图仍拒绝。 -->
     <select id="insertPin" resultMap="mapPinRow" affectData="true" flushCache="true">
-        INSERT INTO public.map_pin (map_id, name, description, longitude, latitude)
-        SELECT m.id, #{name}, #{description,jdbcType=VARCHAR}, #{longitude}, #{latitude}
+        INSERT INTO public.map_pin (map_id, name, description, longitude, latitude, image_url)
+        SELECT m.id, #{name}, #{description,jdbcType=VARCHAR}, #{longitude}, #{latitude}, NULLIF(#{imageUrl,jdbcType=VARCHAR}, '')
         FROM public.travel_map m
         WHERE m.id = #{mapId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
           AND EXISTS (
@@ -57,7 +58,9 @@
         SET name = #{name},
             description = #{description,jdbcType=VARCHAR},
             longitude = #{longitude},
-            latitude = #{latitude}
+            latitude = #{latitude},
+            image_url = CASE WHEN #{imageUrl,jdbcType=VARCHAR} IS NULL THEN p.image_url
+                             ELSE NULLIF(#{imageUrl,jdbcType=VARCHAR}, '') END
         WHERE p.id = #{pinId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
           AND p.map_id = #{mapId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
           AND EXISTS (
@@ -101,7 +104,9 @@
                 AND (p.name IS DISTINCT FROM #{name}
                      OR p.description IS DISTINCT FROM #{description,jdbcType=VARCHAR}
                      OR p.longitude IS DISTINCT FROM #{longitude}
-                     OR p.latitude IS DISTINCT FROM #{latitude})
+                     OR p.latitude IS DISTINCT FROM #{latitude}
+                     OR (#{imageUrl,jdbcType=VARCHAR} IS NOT NULL
+                         AND p.image_url IS DISTINCT FROM NULLIF(#{imageUrl,jdbcType=VARCHAR}, '')))
           )
           AND EXISTS (
               SELECT 1 FROM public.user_account a

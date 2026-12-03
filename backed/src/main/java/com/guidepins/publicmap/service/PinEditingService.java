@@ -6,6 +6,7 @@ import com.guidepins.exception.ResourceNotFoundException;
 import com.guidepins.publicmap.domain.ManagedMap;
 import com.guidepins.publicmap.domain.MapPin;
 import com.guidepins.publicmap.mapper.PublicMapDataMapper;
+import java.net.URI;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -27,12 +28,12 @@ public class PinEditingService {
     /** 落钉：图钉归属由路径中的地图决定，客户端不能指定所属地图。 */
     @Transactional
     public MapPin create(UUID mapId, String name, String description, Double longitude, Double latitude,
-                         AccountIdentity user) {
+                         String imageUrl, AccountIdentity user) {
         requireUser(user);
         String pinName = requireName(name);
         String pinDescription = normalizeDescription(description);
         requireCoordinates(longitude, latitude);
-        return maps.insertPin(mapId, user.id(), pinName, pinDescription, longitude, latitude)
+        return maps.insertPin(mapId, user.id(), pinName, pinDescription, longitude, latitude, normalizeImageUrl(imageUrl))
                 .orElseGet(() -> {
                     // 地图不可见时返回 404；可见但无写权限时返回 403，与地图改名保持一致。
                     readable(mapId, user.id());
@@ -43,12 +44,12 @@ public class PinEditingService {
     /** 修改图钉：字段整体替换，说明为空表示清空说明。 */
     @Transactional
     public MapPin update(UUID mapId, UUID pinId, String name, String description, Double longitude, Double latitude,
-                         AccountIdentity user) {
+                         String imageUrl, AccountIdentity user) {
         requireUser(user);
         String pinName = requireName(name);
         String pinDescription = normalizeDescription(description);
         requireCoordinates(longitude, latitude);
-        return maps.updatePin(mapId, pinId, user.id(), pinName, pinDescription, longitude, latitude)
+        return maps.updatePin(mapId, pinId, user.id(), pinName, pinDescription, longitude, latitude, normalizeImageUrl(imageUrl))
                 .orElseGet(() -> {
                     // 先确认地图对当前用户可见，再区分“图钉不存在”和“有权限看但没权限改”。
                     readable(mapId, user.id());
@@ -101,6 +102,28 @@ public class PinEditingService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "图钉说明不能超过 " + DESCRIPTION_LIMIT + " 个字符");
         }
         return value;
+    }
+
+    /** 后端只校验并保存链接，图片由在线卡片按需加载。 */
+    private String normalizeImageUrl(String imageUrl) {
+        if (imageUrl == null) {
+            return null;
+        }
+        String value = imageUrl.strip();
+        if (value.isEmpty()) {
+            return "";
+        }
+        try {
+            URI uri = URI.create(value);
+            if (value.length() <= 2048 && "https".equalsIgnoreCase(uri.getScheme())
+                    && uri.getHost() != null && uri.getUserInfo() == null
+                    && uri.getPort() <= 65535) {
+                return value;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // 无法解析的链接与不支持的地址使用同一条表单错误。
+        }
+        throw new ApiException(HttpStatus.BAD_REQUEST, "请输入有效的 HTTPS 图片链接");
     }
 
     private void requireCoordinates(Double longitude, Double latitude) {

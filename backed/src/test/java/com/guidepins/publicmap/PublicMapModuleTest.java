@@ -40,7 +40,7 @@ class PublicMapModuleTest {
     private final UUID mapId = UUID.randomUUID();
     private final PublicMap map = new PublicMap(mapId, cityId, "南京秦淮示例地图");
     private final ManagedMap managedMap = new ManagedMap(mapId, cityId, map.name(), null, "public", null, null);
-    private final MapPin pin = new MapPin(UUID.randomUUID(), "中华门", "城门说明", 118.77, 32.01);
+    private final MapPin pin = new MapPin(UUID.randomUUID(), "中华门", "城门说明", 118.77, 32.01, null);
 
     @Test
     void callsXmlMapperByParentAndMapsRows() {

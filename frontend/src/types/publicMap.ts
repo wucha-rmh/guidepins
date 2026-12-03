@@ -11,6 +11,8 @@ export interface MapPin {
   name: string
   /** 站点说明，可能为空；为空时详情只显示名称。 */
   description: string | null
+  /** 在线详情的可选图片，旧版接口可能省略。 */
+  imageUrl?: string | null
   /** WGS84 经度，经度在前。 */
   longitude: number
   /** WGS84 纬度。 */

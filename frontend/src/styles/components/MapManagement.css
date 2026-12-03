@@ -2,16 +2,16 @@
 .map-tabs { display: flex; gap: 4px; margin: 16px 16px 0; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .map-tabs button { flex: 1; min-height: 36px; padding: 8px; border: 0; border-radius: 6px; color: var(--text-secondary); background: transparent; font-size: .875rem; }
 .map-tabs button[aria-pressed="true"] { color: var(--accent); background: var(--paper); box-shadow: 0 1px 4px #263d2f0a; }
-.create-map-form { margin-top: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); gap: 12px; }
-.owned-map-list { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
-.owned-map-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.sidebar-disclosure > summary { padding: 8px 0; color: var(--accent); font-size: .875rem; cursor: pointer; }
+.sidebar-disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.create-map-form { margin-top: 8px; gap: 10px; }
+.owned-map-list { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.owned-map-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .owned-map-card:hover { border-color: #a1b79b; background: var(--surface); }
 .owned-map-card--selected { border-color: #9eaf93; background: var(--accent-soft); }
 .owned-map-title { font-size: .875rem; line-height: 1.6; overflow-wrap: anywhere; }
-.owned-map-card small { grid-column: 1 / -1; color: var(--text-secondary); font-size: .75rem; line-height: 1.7; font-variant-numeric: tabular-nums; }
 .visibility-label { flex-shrink: 0; align-self: start; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--accent); background: var(--surface); font-size: .75rem; line-height: 1.6; }
-.map-settings-panel { display: grid; gap: 16px; padding: 20px 16px; border-top: 1px solid var(--line); }
-.map-settings-panel > .panel-heading { margin-bottom: 0; }
-.map-times { display: grid; gap: 4px; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--text-secondary); font-size: .75rem; line-height: 1.7; }
-.map-times dd { margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+.map-settings-panel { padding: 6px 16px; border-top: 1px solid var(--line); }
+.map-settings-panel[open] { padding-bottom: 14px; }
+.map-settings-panel > * + * { margin-top: 10px; }
 .visibility-form { padding-top: 16px; border-top: 1px solid var(--line); }

@@ -30,13 +30,13 @@ public class MapPinEditingController {
     @ResponseStatus(HttpStatus.CREATED)
     MapPin create(@PathVariable UUID mapId, @Valid @RequestBody PinBody body,
                   @AuthenticationPrincipal AccountIdentity user) {
-        return pins.create(mapId, body.name(), body.description(), body.longitude(), body.latitude(), user);
+        return pins.create(mapId, body.name(), body.description(), body.longitude(), body.latitude(), body.imageUrl(), user);
     }
 
     @PatchMapping("/api/maps/{mapId}/pins/{pinId}")
     MapPin update(@PathVariable UUID mapId, @PathVariable UUID pinId, @Valid @RequestBody PinBody body,
                   @AuthenticationPrincipal AccountIdentity user) {
-        return pins.update(mapId, pinId, body.name(), body.description(), body.longitude(), body.latitude(), user);
+        return pins.update(mapId, pinId, body.name(), body.description(), body.longitude(), body.latitude(), body.imageUrl(), user);
     }
 
     @DeleteMapping("/api/maps/{mapId}/pins/{pinId}")
@@ -46,11 +46,12 @@ public class MapPinEditingController {
         return ApiResponse.success(200, "图钉已删除", null);
     }
 
-    /** 新增与修改共用同一组字段：修改是整体替换，说明为 null 表示清空说明。 */
+    /** 图片链接空字符串表示清除，旧客户端省略字段时保留已有图片。 */
     public record PinBody(@NotBlank @Size(max = 120) String name,
                           @Size(max = 2000) String description,
                           @NotNull Double longitude,
-                          @NotNull Double latitude) {
+                          @NotNull Double latitude,
+                          @Size(max = 2048) String imageUrl) {
         public PinBody {
             name = name == null ? null : name.strip();
         }

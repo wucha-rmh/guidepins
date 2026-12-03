@@ -84,6 +84,9 @@ CREATE TABLE public.map_pin (
     description text,
     longitude double precision NOT NULL CHECK (longitude BETWEEN -180 AND 180),
     latitude double precision NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    image_url text,
+    CONSTRAINT ck_map_pin_image_url CHECK (image_url IS NULL OR
+        (char_length(image_url) <= 2048 AND image_url ~* '^https://[^[:space:]]+$')),
     CONSTRAINT fk_map_pin_map FOREIGN KEY (map_id) REFERENCES public.travel_map(id) ON DELETE RESTRICT
 );
 CREATE INDEX ix_map_pin_map_id ON public.map_pin(map_id);
@@ -93,6 +96,7 @@ COMMENT ON COLUMN public.map_pin.name IS '图钉显示名称';
 COMMENT ON COLUMN public.map_pin.description IS '可空的图钉说明';
 COMMENT ON COLUMN public.map_pin.longitude IS 'WGS84 经度';
 COMMENT ON COLUMN public.map_pin.latitude IS 'WGS84 纬度';
+COMMENT ON COLUMN public.map_pin.image_url IS '在线图钉详情使用的可选 HTTPS 图片链接，空值表示无配图';
 
 CREATE ROLE guidepins_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
 GRANT USAGE ON SCHEMA public TO guidepins_app;

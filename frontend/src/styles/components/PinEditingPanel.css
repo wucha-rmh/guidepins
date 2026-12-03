@@ -1,8 +1,7 @@
-/* 图钉编辑侧栏、编辑入口与地图放置提示；沿用地图管理模块的表单语义和配色。 */
-.pin-editing-panel { display: grid; gap: 12px; padding: 20px 16px; border-top: 1px solid var(--line); }
-.pin-editing-panel > .panel-heading { margin-bottom: 0; }
-.pin-editing-badge { flex-shrink: 0; align-self: start; padding: 2px 7px; border: 1px solid #e7d7c9; border-radius: 5px; color: #a65330; background: #faf1e9; font-size: .75rem; line-height: 1.6; }
-.pin-editing-start { justify-self: start; }
+/* 卡片变小时表单可滚动，保存与取消保留在卡片底部。 */
+.pin-editing-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.pin-editing-fields { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 16px 14px; }
+.pin-editing-footer { flex-shrink: 0; margin-top: auto; padding: 10px 24px; border-top: 1px solid var(--line); }
 .pin-editing-panel .form-field textarea { min-width: 0; width: 100%; min-height: 96px; padding: 10px 12px; border: 1px solid var(--control-line); border-radius: 8px; color: var(--text); background: var(--paper); font: inherit; font-size: .875rem; line-height: 1.7; resize: vertical; }
 .pin-editing-panel textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .pin-editing-panel textarea:disabled { background: var(--surface); }
@@ -13,6 +12,10 @@
 .pin-editing-delete:hover { border-color: #c8a79a; background: #fbefeb; }
 .pin-editing-confirm { display: grid; gap: 10px; padding: 12px; border: 1px solid #e2c7bb; border-radius: 10px; background: #fbf6f3; }
 .pin-editing-confirm p { color: #8b352a; font-size: .75rem; line-height: 1.8; }
+
+.map-pin-tools { position: absolute; z-index: 1; top: 66px; left: 16px; display: grid; justify-items: start; gap: 6px; }
+.map-pin-tools .button { min-height: 36px; padding: 6px 12px; }
+.map-pin-notice { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--accent); background: var(--paper); font-size: .75rem; }
 
 /* 放置新图钉时压在地图左下角，点击穿透到地图本身。 */
 .map-placing-hint { position: absolute; z-index: 2; bottom: 16px; left: 16px; max-width: calc(100% - 32px); padding: 10px 14px; border: 1px solid #e7d7c9; border-radius: 8px; color: #a65330; background: #fdf7f2; font-size: .875rem; line-height: 1.6; pointer-events: none; }

@@ -15,6 +15,7 @@
   --accent: #315f4e;
   --accent-soft: #eef2ed;
   --terracotta: #b87550;
+  --map-pin-active: #a65330;
   --muted: #6b736d;
   --line: #e0e3dc;
   --paper: #fffefa;
@@ -107,9 +108,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .current-map-name::before { content: '/'; margin-right: 16px; color: #bec5b5; }
 .close-map { flex-shrink: 0; }
 .close-map > span { font-size: 1.0625rem; line-height: 1; }
-.workspace-hint { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .75rem; white-space: nowrap; }
-.workspace-hint > span { width: 5px; height: 5px; border-radius: 50%; background: #94ab85; }
-.map-workspace { --map-pin-active: #a65330; --sidebar-width: 304px; position: relative; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 520px; height: calc(100dvh - 148px); overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
+.map-workspace { --sidebar-width: 256px; position: relative; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 520px; height: calc(100dvh - 148px); overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
 .map-workspace--sidebar-collapsed { --sidebar-width: 0px; }
 .map-sidebar { grid-column: 1; grid-row: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #d2dbca transparent; border-right: 1px solid var(--line); }
 /* 城市切换：放在侧栏最上方，切换后回到该市的地市底图。 */
@@ -123,26 +122,20 @@ h1, h2, h3, h4, p { margin: 0; }
 .sidebar-toggle:focus-visible { outline-offset: -3px; }
 .sidebar-toggle svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .map-workspace--sidebar-collapsed .sidebar-toggle svg { transform: rotate(180deg); }
-.public-map-panel { padding: 20px 16px; }
+.public-map-panel { padding: 12px 16px; }
 .panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
 .panel-heading h2 { font-size: .9375rem; line-height: 1.6; font-weight: 600; }
-.panel-count { flex-shrink: 0; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
-.panel-description { margin: 0; color: var(--muted); font-size: .75rem; line-height: 1.9; }
-.public-map-list { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
-.public-map-card { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px; align-items: center; gap: 12px; padding: 12px; border: 1px solid transparent; border-radius: 8px; transition: background .16s, border-color .16s; }
+.public-map-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.public-map-card { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) 14px; align-items: center; gap: 8px; padding: 8px; border: 1px solid transparent; border-radius: 8px; transition: background .16s, border-color .16s; }
 .public-map-card:hover { background: var(--surface); }
 .public-map-card--selected { border-color: #e0e7d8; background: var(--accent-soft); }
-.public-map-card--selected::before { content: ''; position: absolute; top: 17px; bottom: 17px; left: -1px; width: 3px; border-radius: 3px; background: var(--accent); }
-.map-card-symbol { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-secondary); background: var(--surface); }
+.public-map-card--selected::before { content: ''; position: absolute; top: 11px; bottom: 11px; left: -1px; width: 3px; border-radius: 3px; background: var(--accent); }
+.map-card-symbol { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 6px; color: var(--text-secondary); background: var(--surface); }
 .map-card-symbol svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .public-map-card-body { min-width: 0; }
 .public-map-card h3 { font-size: .875rem; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; }
-.public-map-card-action { display: block; margin-top: 4px; color: var(--muted); font-size: .75rem; }
 .map-card-arrow { justify-self: end; color: var(--muted); font-size: 1rem; }
 .public-map-card--selected .map-card-arrow { color: var(--accent); }
-.sidebar-note { margin: 8px 16px 24px; padding-top: 24px; border-top: 1px solid var(--line); }
-.sidebar-note h3 { font-family: var(--serif); color: var(--text-secondary); font-size: .875rem; line-height: 1.7; font-weight: 400; }
-.sidebar-note p { margin-top: 8px; color: var(--muted); font-size: .75rem; line-height: 1.9; }
 .map-sidebar .state-panel { min-height: 160px; padding: 24px 16px; }
 .map-sidebar .state-panel h2 { font-size: .875rem; }
 .map-sidebar .state-panel p { font-size: .75rem; }
@@ -172,6 +165,30 @@ h1, h2, h3, h4, p { margin: 0; }
 .basemap-viewport .maplibregl-ctrl-scale { border-color: var(--text-secondary); color: var(--text-secondary); background: #fffefae6; font-family: inherit; font-size: 12px; }
 /* 在 1100px 桌面窗口为垂直滚动条留出空间；更窄窗口仍保留桌面布局。 */
 @media (max-width: 1099px) { body { min-width: 1100px; } }
+
+/* 地图窄屏时侧栏覆盖画布，避免把地图和详情挤到一条窄列。 */
+@media (max-width: 1099px) {
+  body:has(.map-page) { min-width: 0; }
+}
+
+@media (max-width: 720px) {
+  body:has(.map-page) .site-header { justify-content: space-between; gap: 8px; padding: 0 12px; }
+  body:has(.map-page) .header-caption,
+  body:has(.map-page) .header-nav > a:first-child { display: none; }
+  .map-page { padding-inline: 8px; }
+  .map-page-heading { height: 52px; gap: 8px; }
+  .map-heading-title { gap: 8px; }
+  .map-heading-title h1 { font-size: 1rem; }
+  .map-heading-title .heading-divider { display: none; }
+  .current-map-name::before { margin-right: 6px; }
+  .close-map { padding-inline: 8px; }
+  .map-workspace { --sidebar-width: min(256px, calc(100% - 42px)); grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 136px); min-height: 360px; }
+  .map-workspace--sidebar-collapsed { --sidebar-width: 0px; }
+  .map-workspace > .basemap-viewport { grid-column: 1; }
+  .map-sidebar { position: absolute; z-index: 4; inset: 0 auto 0 0; width: var(--sidebar-width); background: var(--paper); box-shadow: 4px 0 16px rgb(35 42 36 / 12%); }
+  .sidebar-toggle { z-index: 5; top: 25%; }
+  .map-caption { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 .map-empty-note { padding: 16px; color: var(--muted); font-size: .875rem; line-height: 1.7; }

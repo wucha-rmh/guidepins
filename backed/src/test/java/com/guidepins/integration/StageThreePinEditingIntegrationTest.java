@@ -151,6 +151,43 @@ class StageThreePinEditingIntegrationTest {
     }
 
     @Test
+    void savesReplacesAndClearsOptionalImageWithoutBreakingOlderClients() throws Exception {
+        Client owner = registered("alice@example.test");
+        Client other = registered("bob@example.test");
+        UUID map = createMap(owner, "南京散步", "public");
+        var fields = pin("中华门", "城门说明", 118.77, 32.01);
+        String first = "https://images.example.test/gate.png";
+        fields.put("imageUrl", first);
+        JsonNode created = body(owner.send(HttpMethod.POST, pinsPath(map), fields)
+                .andExpect(status().isCreated()).andReturn());
+        assertEquals(first, created.path("imageUrl").asText());
+        UUID pin = UUID.fromString(created.path("id").asText());
+        String path = pinPath(map, pin);
+        new Client().get("/api/maps/" + map).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pins[0].imageUrl").value(first));
+
+        Instant before = mapUpdatedAt(owner);
+        fields.remove("imageUrl");
+        owner.send(HttpMethod.PATCH, path, fields).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.imageUrl").value(first));
+        assertEquals(before, mapUpdatedAt(owner));
+
+        fields.put("imageUrl", "https://images.example.test/gate@2x.png");
+        other.send(HttpMethod.PATCH, path, fields).andExpect(status().isForbidden());
+        owner.send(HttpMethod.PATCH, path, fields).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.imageUrl").value(fields.get("imageUrl")));
+        assertTrue(mapUpdatedAt(owner).isAfter(before));
+
+        fields.put("imageUrl", "http://images.example.test/gate.png");
+        owner.send(HttpMethod.PATCH, path, fields).andExpect(status().isBadRequest());
+        fields.put("imageUrl", "https://account:secret@images.example.test/gate.png");
+        owner.send(HttpMethod.PATCH, path, fields).andExpect(status().isBadRequest());
+        fields.put("imageUrl", "");
+        JsonNode cleared = body(owner.send(HttpMethod.PATCH, path, fields).andExpect(status().isOk()).andReturn());
+        assertTrue(cleared.path("imageUrl").isNull());
+    }
+
+    @Test
     void rejectsInvalidPinContent() throws Exception {
         Client owner = registered("alice@example.test");
         UUID map = createMap(owner, "南京散步", "private");

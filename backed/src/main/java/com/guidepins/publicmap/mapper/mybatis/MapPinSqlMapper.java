@@ -16,18 +16,18 @@ public interface MapPinSqlMapper extends BaseMapper<MapPinRow> {
 
     MapPinRow insertPin(@Param("mapId") UUID mapId, @Param("actorId") UUID actorId, @Param("name") String name,
                         @Param("description") String description, @Param("longitude") double longitude,
-                        @Param("latitude") double latitude);
+                        @Param("latitude") double latitude, @Param("imageUrl") String imageUrl);
 
     MapPinRow updatePin(@Param("mapId") UUID mapId, @Param("pinId") UUID pinId, @Param("actorId") UUID actorId,
                         @Param("name") String name, @Param("description") String description,
-                        @Param("longitude") double longitude, @Param("latitude") double latitude);
+                        @Param("longitude") double longitude, @Param("latitude") double latitude, @Param("imageUrl") String imageUrl);
 
     UUID deletePin(@Param("mapId") UUID mapId, @Param("pinId") UUID pinId, @Param("actorId") UUID actorId);
 
     /* 更新时间推进语句带 RETURNING，未命中时返回 null，因此用包装类型而非 int。 */
     Integer touchMapOnPinChange(@Param("mapId") UUID mapId, @Param("pinId") UUID pinId, @Param("actorId") UUID actorId,
                                 @Param("name") String name, @Param("description") String description,
-                                @Param("longitude") double longitude, @Param("latitude") double latitude);
+                                @Param("longitude") double longitude, @Param("latitude") double latitude, @Param("imageUrl") String imageUrl);
 
     Integer touchMap(@Param("mapId") UUID mapId, @Param("actorId") UUID actorId);
 }

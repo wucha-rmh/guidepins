@@ -72,8 +72,8 @@ public class MyBatisPublicMapMapper implements PublicMapDataMapper {
 
     @Override
     public Optional<MapPin> insertPin(UUID mapId, UUID actorId, String name, String description,
-                                      double longitude, double latitude) {
-        MapPinRow row = pins.insertPin(mapId, actorId, name, description, longitude, latitude);
+                                      double longitude, double latitude, String imageUrl) {
+        MapPinRow row = pins.insertPin(mapId, actorId, name, description, longitude, latitude, imageUrl);
         if (row == null) {
             return Optional.empty();
         }
@@ -84,10 +84,10 @@ public class MyBatisPublicMapMapper implements PublicMapDataMapper {
 
     @Override
     public Optional<MapPin> updatePin(UUID mapId, UUID pinId, UUID actorId, String name, String description,
-                                      double longitude, double latitude) {
+                                      double longitude, double latitude, String imageUrl) {
         // 更新时间判断需要旧值，因此必须在图钉更新之前执行；失败时由事务整体回滚。
-        pins.touchMapOnPinChange(mapId, pinId, actorId, name, description, longitude, latitude);
-        return Optional.ofNullable(pins.updatePin(mapId, pinId, actorId, name, description, longitude, latitude))
+        pins.touchMapOnPinChange(mapId, pinId, actorId, name, description, longitude, latitude, imageUrl);
+        return Optional.ofNullable(pins.updatePin(mapId, pinId, actorId, name, description, longitude, latitude, imageUrl))
                 .map(MyBatisPublicMapMapper::toPin);
     }
 
@@ -110,6 +110,6 @@ public class MyBatisPublicMapMapper implements PublicMapDataMapper {
     }
 
     private static MapPin toPin(MapPinRow row) {
-        return new MapPin(row.getId(), row.getName(), row.getDescription(), row.getLongitude(), row.getLatitude());
+        return new MapPin(row.getId(), row.getName(), row.getDescription(), row.getLongitude(), row.getLatitude(), row.getImageUrl());
     }
 }

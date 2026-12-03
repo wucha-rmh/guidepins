@@ -1,4 +1,4 @@
-"""在隔离 PostgreSQL、真实后端和生产预览上验证界面调整与单地点逐渐披露。
+"""在隔离 PostgreSQL、真实后端和生产预览上验证界面调整与地点图片卡片。
 
 先在 frontend 执行 npm run build，确认 backed/target 已有当前后端 JAR；需要 Python playwright、
 PostgreSQL 工具和已安装的 Edge、Chrome。不会读取 .env 或连接业务数据库。
@@ -21,7 +21,7 @@ RESULT = ROOT / "backed" / "target" / ("ui-browser-" + uuid.uuid4().hex[:10])
 RESULT.mkdir(parents=True)
 FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 arguments = argparse.ArgumentParser(description="隔离环境中的界面回归；只验证画面时可跳过业务回归")
-arguments.add_argument("--visual-only", action="store_true", help="仅复核三种桌面宽度与地点披露画面")
+arguments.add_argument("--visual-only", action="store_true", help="仅复核三种桌面宽度与地点卡片")
 visual_only = arguments.parse_args().visual_only
 CITY = "32010000-0000-4000-8000-000000000001"
 BASEMAP = ROOT / "map/江苏省地图数据/城市"
@@ -170,6 +170,12 @@ try:
 
         def no_overflow():
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
+
+        def drag_at(x, y, dx, dy):
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + dx, y + dy, steps=12)
+            page.mouse.up()
 
         def verify_library_cropper(image_file=None, channel='Edge'):
             picker = page.get_by_label('选择头像文件')
@@ -349,18 +355,34 @@ try:
             ready_map()
             click_pin(0)
             expect(page.locator(".place-card")).to_have_count(1)
-            expect(page.locator(".place-sources")).to_have_count(0)
             expect(page.locator(".maplibregl-popup")).to_have_count(0)
-            page.get_by_role("button", name="展开详情", exact=True).click()
+            expect(page.locator(".map-sidebar .place-card")).to_have_count(0)
             expect(page.locator(".place-description")).to_have_text(points[0]["description"])
-            expect(page.locator(".place-sources")).to_have_count(0)
-            page.get_by_role("button", name="收起详情", exact=True).click()
-            expect(page.locator(".place-summary")).to_be_visible()
+            expect(page.locator(".place-image")).to_have_count(0)
+            expect(page.get_by_role("button", name="编辑地点", exact=True)).to_have_count(0)
+            frame = page.locator(".basemap-canvas").bounding_box()
+            card = page.locator(".place-card").bounding_box()
+            assert card["width"] == 440
+            assert abs(frame["x"] + frame["width"] - card["x"] - card["width"] - 16) <= 1
+            zoom_out = page.locator(".maplibregl-ctrl-zoom-out").bounding_box()
+            assert card["y"] >= zoom_out["y"] + zoom_out["height"]
+            assert page.locator(".floating-pin-area").evaluate("el => el.parentElement === document.body")
+            expect(page.locator(".floating-pin-handle")).to_have_count(8)
+            drag_at(card["x"] + 118, card["y"] + 20, 36 - card["x"], 20 - card["y"])
+            moved = page.locator(".place-card").bounding_box()
+            assert moved["x"] < frame["x"] and moved["y"] < frame["y"]
+            corner = page.locator(".floating-pin-handle-br").bounding_box()
+            drag_at(corner["x"] + 10, corner["y"] + 10, 72, 52)
+            resized = page.locator(".place-card").bounding_box()
+            assert abs(resized["width"] - moved["width"] - 72) <= 1
+            assert abs(resized["height"] - moved["height"] - 52) <= 1
             click_pin(1)
-            expect(page.get_by_role("button", name="展开详情", exact=True)).to_be_visible()
+            assert page.locator(".place-card").bounding_box() == resized
             expect(page.locator(".place-description")).to_have_count(0)
-            page.get_by_role("button", name="展开详情", exact=True).click()
-            expect(page.locator(".place-card")).to_contain_text("这个地点暂时没有说明")
+            expect(page.locator(".place-image")).to_have_count(0)
+            page.get_by_role("button", name="恢复默认位置和大小").click()
+            restored = page.locator(".place-card").bounding_box()
+            assert restored["width"] == card["width"] and restored["x"] == card["x"] and restored["y"] == card["y"]
             page.keyboard.press("Escape")
             expect(page.locator(".place-card")).to_have_count(0)
             assert page.locator(".maplibregl-canvas").evaluate("el => el === document.activeElement")
@@ -368,7 +390,7 @@ try:
             frame = page.locator(".basemap-canvas").bounding_box()
             page.mouse.click(frame["x"] + frame["width"] - 100, frame["y"] + frame["height"] - 100)
             expect(page.locator(".place-card")).to_have_count(0)
-            check("摘要与详情切换、空说明、Esc与空白关闭、焦点恢复")
+            check("全页面浮窗、缩放、切换图钉保留布局、重置、Esc与空白关闭")
 
             # 通过真实表单登录，保留登录前地图回跳。
             page.goto(origin + "/#/auth?redirect=" + f"/cities/{CITY}/maps/{map_id}")
@@ -385,49 +407,75 @@ try:
             expect(page.locator(".form-error")).to_be_visible()
             page.locator("#auth-password").fill(account["password"])
             page.locator("form").get_by_role("button", name="登录", exact=True).click()
-            expect(page.locator("#managed-map-name")).to_have_value(travel["name"], timeout=15000)
+            settings = page.locator(".map-settings-panel")
+            expect(settings.locator("summary")).to_have_text("管理地图", timeout=15000)
+            expect(page.locator("#managed-map-name")).to_be_hidden()
+            settings.locator("summary").click()
+            expect(page.locator("#managed-map-name")).to_have_value(travel["name"])
             check("登录注册模式、手机号切换、错误提示、真实登录与地图回跳")
             ready_map(); click_pin(0)
-            page.get_by_role("button", name="展开详情", exact=True).click()
             page.get_by_role("button", name="编辑地点", exact=True).click()
-            expect(page.locator(".place-card")).to_have_count(0)
+            expect(page.locator(".place-card h2")).to_have_text("编辑图钉")
+            expect(page.locator(".place-card .pin-editing-panel")).to_be_visible()
+            expect(page.locator(".map-sidebar .pin-editing-panel")).to_have_count(0)
             expect(page.locator("#pin-editing-name")).to_have_value(points[0]["name"])
             # 浏览点击不打断编辑草稿。
             frame = page.locator(".basemap-canvas").bounding_box()
             page.mouse.click(frame["x"] + frame["width"] - 100, frame["y"] + frame["height"] - 100)
             expect(page.locator("#pin-editing-name")).to_have_value(points[0]["name"])
-            page.locator("#pin-editing-description").fill(points[0]["description"] + "\n出发前记得看看天气。")
+            updated_description = points[0]["description"] + "\n出发前记得看看天气。"
+            page.locator("#pin-editing-description").fill(updated_description)
+            image_url = "https://images.example.test/guidepins-picture.png"
+            picture = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j7x0AAAAASUVORK5CYII=")
+            page.route(image_url, lambda route: route.fulfill(content_type="image/png", body=picture))
+            page.locator("#pin-editing-image-url").fill(image_url)
+            page.set_viewport_size({"width": 1000, "height": 760})
+            expect(page.locator("#pin-editing-description")).to_have_value(updated_description)
+            expect(page.locator("#pin-editing-image-url")).to_have_value(image_url)
+            page.get_by_role("button", name="恢复默认位置和大小").click()
+            expect(page.locator("#pin-editing-image-url")).to_have_value(image_url)
+            page.set_viewport_size({"width": 1440, "height": 900})
             page.get_by_role("button", name="保存图钉", exact=True).click()
             expect(page.locator(".place-card h2")).to_have_text(points[0]["name"], timeout=15000)
-            check("详情进入编辑、草稿保护、保存后恢复当前地点")
+            loaded_image = page.get_by_role("img", name=points[0]["name"] + "的图片")
+            expect(loaded_image).to_be_visible()
+            expect(loaded_image).to_have_js_property("naturalWidth", 1)
+            expect(page.locator(".place-description")).to_have_text(updated_description)
+            page.screenshot(path=str(RESULT / "桌面地点图片卡片.png"))
+            check("图钉图片链接保存、卡片图片加载及说明保留")
             page.locator(".sidebar-toggle").click()
             expect(page.locator(".map-sidebar")).to_be_hidden()
-            page.get_by_role("button", name="展开详情", exact=True).click()
             page.get_by_role("button", name="编辑地点", exact=True).click()
-            expect(page.locator(".map-sidebar")).to_be_visible()
+            expect(page.locator(".map-sidebar")).to_be_hidden()
             assert page.locator("#pin-editing-name").evaluate("el => el === document.activeElement")
+            expect(page.locator("#pin-editing-image-url")).to_have_value(image_url)
             page.locator(".pin-editing-panel").get_by_role("button", name="取消", exact=True).click()
             expect(page.locator(".place-card h2")).to_have_text(points[0]["name"])
             page.get_by_role("button", name="关闭地点详情", exact=True).click()
             page.get_by_role("button", name="新增图钉", exact=True).click()
-            page.mouse.click(frame["x"] + frame["width"] - 150, frame["y"] + frame["height"] / 2)
+            frame = page.locator(".basemap-canvas").bounding_box()
+            page.mouse.click(frame["x"] + frame["width"] * .36, frame["y"] + frame["height"] / 2)
             expect(page.locator("#pin-editing-name")).to_be_visible()
             page.locator("#pin-editing-name").fill("临时歇脚点")
             page.get_by_role("button", name="保存图钉", exact=True).click()
             expect(page.locator(".place-card h2")).to_have_text("临时歇脚点")
-            page.get_by_role("button", name="展开详情", exact=True).click()
             page.get_by_role("button", name="编辑地点", exact=True).click()
             page.get_by_role("button", name="删除图钉", exact=True).click()
             page.locator(".pin-editing-confirm").get_by_role("button", name="确认删除", exact=True).click()
             expect(page.locator(".map-pin-count")).to_have_text("3 处地点")
             expect(page.locator(".place-card")).to_have_count(0)
-            check("收起侧栏后编辑自动展开、取消、新增与删除")
+            check("侧栏收起时浮窗编辑、取消、新增与删除")
 
+            page.locator(".sidebar-toggle").click()
+            if page.locator(".map-settings-panel").get_attribute("open") is None:
+                page.locator(".map-settings-panel summary").click()
             page.locator("#managed-map-name").fill("南京沿河慢慢逛 · 已核对")
             page.get_by_role("button", name="保存名称", exact=True).click()
             expect(page.locator(".current-map-name")).to_have_text("南京沿河慢慢逛 · 已核对")
             page.get_by_role("link", name="个人主页", exact=True).click()
             page.get_by_role("link", name="我的地图", exact=True).click()
+            expect(page.locator("#new-map-name")).to_be_hidden()
+            page.locator(".sidebar-disclosure summary").filter(has_text="新建地图").click()
             expect(page.locator("#new-map-name")).to_be_visible()
             page.locator(".owned-map-card").filter(has_text="已核对").click()
             expect(page.locator(".map-pin-count")).to_have_text("3 处地点")
@@ -444,7 +492,6 @@ try:
             write("PATCH", f"/api/maps/{map_id}/pins/{third['id']}", {"name": long_name, "description": long_description, "longitude": third["longitude"], "latitude": third["latitude"]})
             points[2] = {**third, "name": long_name}
             ready_map(); click_pin(2)
-            page.get_by_role("button", name="展开详情", exact=True).click()
             card = page.locator(".place-card").bounding_box(); canvas = page.locator(".basemap-canvas").bounding_box()
             assert card["y"] >= canvas["y"] and card["y"] + card["height"] <= canvas["y"] + canvas["height"]
             assert page.locator(".place-card-body").evaluate("el => el.scrollHeight > el.clientHeight")
@@ -472,12 +519,39 @@ try:
             edge_page = page
             page = chrome_context.new_page()
             page.on("pageerror", lambda error: summary["scriptErrors"].append(str(error)))
+            page.route(image_url, lambda route: route.fulfill(status=404))
             verify_metro_display()
             ready_map(); click_pin(0)
-            page.get_by_role("button", name="展开详情", exact=True).click()
             expect(page.locator(".place-description")).to_have_text(updated_description)
+            expect(page.locator(".place-image")).to_have_count(0)
+            check("Chrome 图片加载失败时仍显示地点说明")
+
+            phone = chrome.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+            page = phone.new_page()
+            page.route(image_url, lambda route: route.fulfill(content_type="image/png", body=picture))
+            ready_map()
+            expect(page.locator(".map-sidebar")).to_be_hidden()
+            click_pin(0)
+            phone_card = page.locator(".place-card").bounding_box()
+            phone_frame = page.locator(".basemap-canvas").bounding_box()
+            assert abs(phone_frame["y"] + phone_frame["height"] - phone_card["y"] - phone_card["height"] - 104) <= 1
+            assert page.evaluate("document.documentElement.scrollWidth") <= 390
+            expect(page.locator(".place-image")).to_have_js_property("naturalWidth", 1)
+            grip = page.locator(".floating-pin-handle-tm").bounding_box()
+            x = round(grip["x"] + grip["width"] / 2)
+            y = round(grip["y"] + grip["height"] / 2)
+            touch = phone.new_cdp_session(page)
+            touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            for step in range(1, 9):
+                touch.send("Input.dispatchTouchEvent", {"type": "touchMove",
+                           "touchPoints": [{"x": x, "y": y - step * 10}]})
+            touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            resized_phone = page.locator(".place-card").bounding_box()
+            assert abs(resized_phone["height"] - phone_card["height"] - 80) <= 2
+            assert abs(resized_phone["y"] + resized_phone["height"] - phone_card["y"] - phone_card["height"]) <= 1
+            page.screenshot(path=str(RESULT / "窄屏地点图片卡片.png"))
             chrome.close(); page = edge_page
-            check("Chrome真实地图点选与地点详情")
+            check("390 像素窄屏底部卡片、触摸调整高度和图片加载")
 
         if not visual_only:
             # 独立个人页面承接账号操作，先核对登录、回跳与状态边界。
@@ -699,7 +773,6 @@ try:
             page.screenshot(animations='disabled', path=str(RESULT / f'地铁显示面板-{width}.png'))
             page.keyboard.press('Escape')
             page.screenshot(animations="disabled", path=str(RESULT / f"地点摘要-{width}.png"))
-            page.get_by_role("button", name="展开详情", exact=True).click()
             page.screenshot(animations="disabled", path=str(RESULT / f"地点详情-{width}.png"))
             size_before = page.locator(".basemap-canvas").bounding_box()["width"]
             page.locator(".sidebar-toggle").click()

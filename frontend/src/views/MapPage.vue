@@ -13,7 +13,7 @@ import '../styles/components/PinEditingPanel.css'
 import '../styles/components/MapDetailPanel.css'
 import BasemapViewport from '../components/BasemapViewport.vue'
 import { useCities } from '../composables/useCities'
-import MapDetailPanel from '../components/MapDetailPanel.vue'
+import FloatingPinCard from '../components/FloatingPinCard.vue'
 import PublicMapPanel from '../components/PublicMapPanel.vue'
 import type { MapPin } from '../types/publicMap'
 import { usePublicMapDetail } from '../composables/usePublicMapDetail'
@@ -31,7 +31,7 @@ const mapId = computed(() => (route.params.mapId ? String(route.params.mapId) : 
 const mine = computed(() => route.query.tab === 'mine')
 const loginRoute = computed(() => ({ name: 'auth', query: { redirect: route.fullPath } }))
 const owned = useOwnedMaps(() => cities.value.some((item) => item.id === cityId.value) ? cityId.value : '')
-const ownedMap = computed(() => owned.maps.value.find((map) => map.id === mapId.value))
+const ownedMap = computed(() => owned.maps.value.find((map) => map.id === mapId.value && map.ownerId === user.value?.id))
 
 // 列表与详情各自读取接口，URL 是地图选择的唯一来源：刷新或直接粘贴地址都能恢复。
 const { maps, state: mapsState, error: mapsError, reload: reloadMaps } = usePublicMaps(() => cityId.value)
@@ -51,24 +51,22 @@ const mapName = computed(() => detail.value?.name ?? '')
 const mapMissing = computed(() => mapId.value !== '' &&
   (detailNotFound.value || (detail.value !== null && detail.value.cityId !== cityId.value)))
 
-// 地图图钉与单地点卡片共用选中状态；新地点一律从摘要开始披露。
+// 地图图钉与浮窗共用选中状态。
 const selectedPinId = ref('')
-const placeExpanded = ref(false)
 const selectedPin = computed(() => pins.value.find(pin => pin.id === selectedPinId.value))
 const selectedPinNumber = computed(() => pins.value.findIndex(pin => pin.id === selectedPinId.value) + 1)
 const viewport = ref<InstanceType<typeof BasemapViewport> | null>(null)
 watch(() => detail.value?.id, () => { selectedPinId.value = '' })
-watch(selectedPinId, () => { placeExpanded.value = false })
 watch(pins, () => { if (!selectedPin.value) selectedPinId.value = '' })
 
-// 图钉编辑状态集中在这里；编辑期间隐藏浏览卡片，普通点选不打断草稿。
+// 编辑和详情共用浮窗，地图点选只在放置模式下写入草稿坐标。
 const pinEditing = usePinEditing({
   mapId: () => mapId.value,
   onSaved: async (pin) => {
     // 重新读取会暂时清空详情；等服务端结果恢复后再选中，避免保存后卡片消失。
     const savedMapId = mapId.value
     await reloadDetail()
-    if (detail.value?.id === savedMapId && pins.value.some(item => item.id === pin.id)) selectedPinId.value = pin.id
+    if (detail.value?.id === savedMapId && pins.value.some(item => item.id === pin.id)) selectPin(pin.id)
     void owned.refresh()
   },
   onDeleted: (pinId) => {
@@ -77,36 +75,42 @@ const pinEditing = usePinEditing({
     void owned.refresh()
   },
 })
-const editingPin = computed(() => {
-  const target = pinEditing.target.value
-  if (!target || target.kind !== 'edit') return null
-  return detail.value?.pins.find((pin) => pin.id === target.pinId) ?? null
+const editorTitle = computed(() => {
+  if (!canEditPins.value || !detail.value || mapMissing.value || pinEditing.phase.value !== 'editing') return
+  return pinEditing.target.value?.kind === 'edit' ? '编辑图钉' : '新增图钉'
 })
 
-async function editPin(pinId: string) {
-  const pin = detail.value?.pins.find((item) => item.id === pinId)
-  if (!pin) return
-  selectedPinId.value = pin.id
-  pinEditing.startEditing(pin)
-  await setSidebarCollapsed(false)
-  await nextTick()
-  const field = sidebar.value?.querySelector<HTMLInputElement>('#pin-editing-name')
-  field?.scrollIntoView({ block: 'nearest' })
-  field?.focus({ preventScroll: true })
+function editPin() {
+  if (canEditPins.value && selectedPin.value) pinEditing.startEditing(selectedPin.value)
 }
 
-// 地图被切换、关闭或失去编辑权限时，放弃未保存的草稿，避免误写到另一张地图。
-watch(() => detail.value?.id, () => { pinEditing.cancel() })
-watch(canEditPins, (allowed) => { if (!allowed) pinEditing.cancel() })
+function startPinPlacement() {
+  if (!canEditPins.value || !detail.value || mapMissing.value) return
+  pinEditing.startPlacing()
+  if (narrowLayout.matches) void setSidebarCollapsed(true)
+  viewport.value?.focusCanvas()
+}
+
+function cancelPinEditing() {
+  if (pinEditing.busy.value) return
+  pinEditing.cancel()
+  if (!selectedPin.value) viewport.value?.focusCanvas()
+}
+
+// 丢失可见性或写权限时立即移除表单，忽略旧写请求的返回结果。
+watch(canEditPins, (allowed) => { if (!allowed) pinEditing.discard() })
+watch(mapMissing, (missing) => { if (missing) pinEditing.discard() })
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || pinEditing.phase.value === 'idle') return
-  pinEditing.cancel()
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  if (pinEditing.phase.value !== 'idle') cancelPinEditing()
+  else if (selectedPin.value) closePlace()
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
-const sidebarCollapsed = ref(false)
+const narrowLayout = window.matchMedia('(max-width: 720px)')
+const sidebarCollapsed = ref(narrowLayout.matches)
 const sidebar = ref<HTMLElement | null>(null)
 const sidebarToggle = ref<HTMLButtonElement | null>(null)
 let sidebarScrollTop = 0
@@ -153,6 +157,7 @@ function updatedMap(map: ManagedMap) {
 function selectPin(pinId: string) {
   if (pinEditing.phase.value !== 'idle') return
   selectedPinId.value = pinId
+  if (pinId && narrowLayout.matches) void setSidebarCollapsed(true)
 }
 
 function closePlace() {
@@ -181,10 +186,9 @@ function closePlace() {
         <h1>{{ city.name }}</h1>
         <span v-if="mapId" class="current-map-name" :title="mapName">{{ mapMissing ? '地图不可访问' : mapName || (detailState === 'error' ? '地图详情不可用' : '正在加载地图…') }}</span></div>
       <RouterLink v-if="mapId" class="button button--secondary close-map" :to="{ name: 'city-map', params: { cityId }, query: mine ? { tab: 'mine' } : {} }"><span aria-hidden="true">×</span>关闭地图</RouterLink>
-      <span v-else class="workspace-hint"><span aria-hidden="true"></span>自由探索，从这里开始</span>
     </header>
     <div class="map-workspace" :class="{ 'map-workspace--sidebar-collapsed': sidebarCollapsed }">
-      <aside v-show="!sidebarCollapsed" id="map-sidebar" ref="sidebar" class="map-sidebar" aria-label="地图列表与详情">
+      <aside v-show="!sidebarCollapsed" id="map-sidebar" ref="sidebar" class="map-sidebar" aria-label="地图列表与操作">
         <label v-if="cities.length > 1" class="map-city-switch">
           <span class="map-city-switch-label">城市</span>
           <select :value="cityId" aria-label="切换城市" @change="switchCity">
@@ -212,18 +216,12 @@ function closePlace() {
         </StatePanel>
         <MapSettingsPanel v-else-if="detail && (ownedMap || adminCanRename)" :key="`${detail.id}:${user?.id}`" :map="detail" :owned="ownedMap"
           :admin-can-rename="adminCanRename" @updated="updatedMap" />
-        <PinEditingPanel v-if="canEditPins && detail" :phase="pinEditing.phase.value" :target="pinEditing.target.value"
-          :coordinates="pinEditing.coordinates.value" :initial="editingPin" :busy="pinEditing.busy.value"
-          :error="pinEditing.error.value" :notice="pinEditing.notice.value"
-          @place="pinEditing.startPlacing" @cancel="pinEditing.cancel"
-          @save="(values) => pinEditing.save(values.name, values.description)" @delete="pinEditing.remove" />
         <StatePanel v-if="mapId && !mapMissing && detailState === 'loading'" kind="loading" title="正在加载地图详情" description="读取地点信息，请稍候" />
         <StatePanel v-else-if="mapId && !mapMissing && detailState === 'error'" kind="error" title="地图详情加载失败"
           :description="detailError" @retry="reloadDetail" />
         <p v-else-if="detail && !mapMissing && !pins.length" class="map-empty-note">这张地图还没有地点</p>
         <OfflineDownloadPanel v-if="city.code === '320100' && detail && !mapMissing && authState === 'ready'"
           :key="`${detail.id}:${user?.id ?? 'guest'}`" :map-id="detail.id" />
-        <div v-if="!mapId" class="sidebar-note"><h3>先随意逛逛，也很好。</h3><p>拖动地图发现街巷，或选一张地图，沿着地点慢慢探索。</p></div>
       </aside>
       <button ref="sidebarToggle" class="sidebar-toggle" type="button" :aria-expanded="!sidebarCollapsed" aria-controls="map-sidebar"
         :aria-label="sidebarCollapsed ? '展开地图侧栏' : '收起地图侧栏'" :title="sidebarCollapsed ? '展开地图侧栏' : '收起地图侧栏'"
@@ -234,10 +232,29 @@ function closePlace() {
         :selected-pin-id="selectedPinId" :draft-pin="pinEditing.coordinates.value"
         :placing="pinEditing.phase.value === 'placing'"
         @select-pin="selectPin" @pick="pinEditing.placeAt" @move-draft="pinEditing.moveTo">
-        <MapDetailPanel v-if="selectedPin && pinEditing.phase.value === 'idle'" :key="selectedPin.id"
-          :pin="selectedPin" :number="selectedPinNumber" :expanded="placeExpanded" :editable="canEditPins"
-          @close="closePlace" @expand="placeExpanded = true" @collapse="placeExpanded = false"
-          @edit-pin="editPin(selectedPin.id)" />
+        <template #pin-tools>
+          <div v-if="canEditPins && detail && !mapMissing && !editorTitle" class="map-pin-tools">
+            <button v-if="pinEditing.phase.value === 'placing'" type="button" class="button button--secondary"
+              @click="cancelPinEditing">取消放置</button>
+            <button v-else type="button" class="button button--secondary" :disabled="pinEditing.busy.value"
+              @click="startPinPlacement"><span aria-hidden="true">＋</span> 新增图钉</button>
+            <p v-if="pinEditing.notice.value" class="map-pin-notice" role="status">{{ pinEditing.notice.value }}</p>
+          </div>
+        </template>
+        <FloatingPinCard v-if="mapId" :key="mapId"
+          :pin="pinEditing.phase.value === 'placing' ? undefined : selectedPin"
+          :number="pinEditing.target.value?.kind === 'create' ? 0 : selectedPinNumber"
+          :editable="canEditPins" :editor-title="editorTitle" :busy="pinEditing.busy.value"
+          @close="editorTitle ? cancelPinEditing() : closePlace()" @edit-pin="editPin">
+          <template #editor>
+            <PinEditingPanel v-if="editorTitle && pinEditing.coordinates.value"
+              v-model:name="pinEditing.fields.value.name" v-model:description="pinEditing.fields.value.description"
+              v-model:image-url="pinEditing.fields.value.imageUrl" v-model:confirming-delete="pinEditing.confirmingDelete.value"
+              :existing="pinEditing.target.value?.kind === 'edit'" :coordinates="pinEditing.coordinates.value"
+              :busy="pinEditing.busy.value" :error="pinEditing.error.value"
+              @cancel="cancelPinEditing" @save="pinEditing.save" @delete="pinEditing.remove" />
+          </template>
+        </FloatingPinCard>
       </BasemapViewport>
     </div>
   </div>

@@ -29,7 +29,7 @@ public class PmtilesExtractorTest {
 
     @Test void selectsOverviewAndNearbyDetailAndDeduplicatesRepeatedPins() throws Exception {
         Path file = fixture(directory.resolve("test.pmtiles"));
-        var pin = new MapPin(UUID.randomUUID(), "夫子庙", null, 118.79, 32.02, List.of());
+        var pin = new MapPin(UUID.randomUUID(), "夫子庙", null, 118.79, 32.02, null);
         var extractor = new PmtilesExtractor();
         var empty = extractor.extract(file, CITY, List.of());
         assertEquals(List.of("7/106/51"), empty.tiles().keySet().stream().toList());

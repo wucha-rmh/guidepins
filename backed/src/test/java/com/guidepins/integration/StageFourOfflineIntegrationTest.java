@@ -76,6 +76,7 @@ class StageFourOfflineIntegrationTest {
                     publicMap,CITY,owner,privateMap,CITY,owner);
             sql.update("INSERT INTO map_pin(id,map_id,name,description,longitude,latitude) VALUES (?,?,'夫子庙','沿河慢走',118.79,32.02),(?,?,'新街口','<script>window.injected=true</script>',118.79,32.045)",
                     firstPin,publicMap,secondPin,publicMap);
+            sql.update("UPDATE map_pin SET image_url = 'https://images.example.test/test.png' WHERE id = ?", firstPin);
         }
     }
 
@@ -102,6 +103,7 @@ class StageFourOfflineIntegrationTest {
         assertEquals(firstPin.toString(), payload.at("/snapshot/pins/0/id").asText());
         assertEquals(secondPin.toString(), payload.at("/snapshot/pins/1/id").asText());
         assertFalse(payload.at("/snapshot/pins/0").has("guides"));
+        assertFalse(payload.at("/snapshot/pins/0").has("imageUrl"));
         assertTrue(payload.at("/basemap/tiles").size() >= 2);
         assertFalse(payload.toString().contains("owner@example.test"));
         assertFalse(payload.at("/snapshot").has("ownerId"));

@@ -1,0 +1,29 @@
+/* 桌面浮窗覆盖可见页面，浮窗外的空白让鼠标与触摸事件落到页面。 */
+.floating-pin-anchor { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+.floating-pin-area { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+.floating-pin-area--narrow { position: absolute; inset: 76px 12px 104px; z-index: 3; }
+.floating-pin-window { position: absolute; top: 0; left: 0; pointer-events: auto; }
+.floating-pin-window > .place-card { width: 100%; height: 100%; }
+.floating-pin-window .place-card-heading { cursor: grab; touch-action: none; }
+.floating-pin-window.dragging .place-card-heading { cursor: grabbing; }
+
+.floating-pin-handle { position: absolute; z-index: 1; width: 26px; height: 26px; touch-action: none; }
+.floating-pin-handle::after { content: ''; position: absolute; width: 9px; height: 9px; inset: auto 5px 5px auto; border: solid var(--accent); border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: 2px; opacity: .65; }
+.floating-pin-handle:hover::after { opacity: 1; }
+.floating-pin-handle-br { bottom: 0; right: 0; cursor: nwse-resize; }
+.floating-pin-handle-bl { bottom: 0; left: 0; cursor: nesw-resize; transform: scaleX(-1); }
+.floating-pin-handle-tl { top: 0; left: 0; cursor: nwse-resize; transform: rotate(180deg); }
+.floating-pin-handle-tr { top: 0; right: 0; cursor: nesw-resize; transform: scaleY(-1); }
+
+.floating-pin-handle-tm, .floating-pin-handle-bm { left: 26px; right: 26px; width: auto; height: 8px; cursor: ns-resize; }
+.floating-pin-handle-tm { top: 0; }
+.floating-pin-handle-bm { bottom: 0; }
+.floating-pin-handle-ml, .floating-pin-handle-mr { top: 26px; bottom: 26px; width: 8px; height: auto; cursor: ew-resize; }
+.floating-pin-handle-ml { left: 0; }
+.floating-pin-handle-mr { right: 0; }
+.floating-pin-handle-tm::after, .floating-pin-handle-bm::after,
+.floating-pin-handle-ml::after, .floating-pin-handle-mr::after { content: none; }
+
+.floating-pin-area--narrow .place-card-heading { cursor: auto; touch-action: auto; padding-top: 20px; }
+.floating-pin-area--narrow .floating-pin-handle-tm { left: 50%; right: auto; width: 104px; height: 20px; transform: translateX(-50%); }
+.floating-pin-area--narrow .floating-pin-handle-tm::after { content: ''; inset: 7px auto auto 50%; width: 38px; height: 4px; transform: translateX(-50%); border: 0; border-radius: 4px; background: var(--accent); }
