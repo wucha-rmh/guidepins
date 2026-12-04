@@ -19,6 +19,10 @@
   --muted: #6b736d;
   --line: #e0e3dc;
   --paper: #fffefa;
+  --map-controls-right: 16px;
+  --map-controls-bottom: 48px;
+  --map-display-trigger-height: 40px;
+  --map-display-trigger-width: 108px;
   --serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
 }
 * { box-sizing: border-box; }
@@ -144,10 +148,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .basemap-viewport { position: relative; min-width: 0; container-type: size; background: var(--surface); }
 /* 保证异步引入 MapLibre CSS 后，画布仍完整覆盖网格分配的空间。 */
 .basemap-viewport .basemap-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.map-caption { position: absolute; top: 16px; left: 16px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; max-width: calc(100% - 304px); min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: .875rem; line-height: 1.5; pointer-events: none; }
-.map-caption strong { font-weight: 500; overflow-wrap: anywhere; }
-.map-caption > span { color: var(--text-secondary); }
-.map-pin-count { padding-left: 12px; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .map-view-actions { position: absolute; top: 16px; right: 72px; z-index: 1; display: flex; gap: 4px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .map-view-actions .button { min-height: 40px; padding: 8px 16px; border-color: transparent; border-radius: 8px; color: #315f4e; background: transparent; font-size: .875rem; }
 .map-view-actions .button:hover { background: #edf2e9; }
@@ -187,7 +187,6 @@ h1, h2, h3, h4, p { margin: 0; }
   .map-workspace > .basemap-viewport { grid-column: 1; }
   .map-sidebar { position: absolute; z-index: 4; inset: 0 auto 0 0; width: var(--sidebar-width); background: var(--paper); box-shadow: 4px 0 16px rgb(35 42 36 / 12%); }
   .sidebar-toggle { z-index: 5; top: 25%; }
-  .map-caption { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 

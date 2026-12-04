@@ -1,0 +1,7 @@
+.map-pin-menu { position: relative; }
+.map-view-actions .map-pin-menu-trigger { display: grid; place-items: center; width: 40px; padding: 0; }
+.map-pin-menu-trigger svg { width: 18px; height: 18px; fill: currentColor; }
+.map-pin-menu-panel { position: absolute; top: calc(100% + 8px); right: 0; min-width: 140px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: 0 6px 20px #263d2f16; }
+.map-pin-menu-pin-tools { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.map-pin-count { padding: 6px 10px; color: var(--text-secondary); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.map-view-actions .map-pin-menu-item { justify-content: flex-start; width: 100%; padding-inline: 10px; white-space: nowrap; }

@@ -9,11 +9,23 @@
         <result property="longitude" column="longitude"/>
         <result property="latitude" column="latitude"/>
         <result property="imageUrl" column="image_url"/>
+        <result property="imagePath" column="image_path"/>
     </resultMap>
 
-    <sql id="pinColumns">p.id, p.map_id, p.name, p.description, p.longitude, p.latitude, p.image_url</sql>
+    <sql id="pinColumns">p.id, p.map_id, p.name, p.description, p.longitude, p.latitude, p.image_url, p.image_path</sql>
     <!-- INSERT 的 RETURNING 没有表别名，另列一份不带前缀的字段清单。 -->
-    <sql id="returnedPinColumns">id, map_id, name, description, longitude, latitude, image_url</sql>
+    <sql id="returnedPinColumns">id, map_id, name, description, longitude, latitude, image_url, image_path</sql>
+
+    <sql id="mayWritePin">
+        EXISTS (
+              SELECT 1 FROM public.travel_map m
+              JOIN public.user_account a
+                ON a.id = #{actorId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
+              WHERE m.id = p.map_id
+                AND a.status = 1
+                AND (m.owner_id = a.id OR (a.role = 'admin' AND m.visibility = 'public'))
+          )
+    </sql>
 
     <!-- 地图详情只读取所属图钉，名称与 UUID 决定稳定顺序。 -->
     <select id="selectByMap" resultMap="mapPinRow">
@@ -39,8 +51,8 @@
 
     <!-- 新增图钉：所有者可写自己的地图，管理员可维护他人的公开地图，私有地图仍拒绝。 -->
     <select id="insertPin" resultMap="mapPinRow" affectData="true" flushCache="true">
-        INSERT INTO public.map_pin (map_id, name, description, longitude, latitude, image_url)
-        SELECT m.id, #{name}, #{description,jdbcType=VARCHAR}, #{longitude}, #{latitude}, NULLIF(#{imageUrl,jdbcType=VARCHAR}, '')
+        INSERT INTO public.map_pin (map_id, name, description, longitude, latitude, image_url, image_path)
+        SELECT m.id, #{name}, #{description,jdbcType=VARCHAR}, #{longitude}, #{latitude}, NULLIF(#{imageUrl,jdbcType=VARCHAR}, ''), NULLIF(#{imagePath,jdbcType=VARCHAR}, '')
         FROM public.travel_map m
         WHERE m.id = #{mapId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
           AND EXISTS (
@@ -52,6 +64,16 @@
         RETURNING <include refid="returnedPinColumns"/>
     </select>
 
+    <!-- 锁住图钉后读取旧图片路径，避免并发替换时清理到错误的文件。 -->
+    <select id="lockPinForWrite" resultMap="mapPinRow" useCache="false" flushCache="true">
+        SELECT <include refid="pinColumns"/>
+        FROM public.map_pin p
+        WHERE p.id = #{pinId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
+          AND p.map_id = #{mapId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
+          AND <include refid="mayWritePin"/>
+        FOR UPDATE OF p
+    </select>
+
     <!-- 修改图钉：图钉必须属于该地图，权限条件与新增一致。 -->
     <select id="updatePin" resultMap="mapPinRow" affectData="true" flushCache="true">
         UPDATE public.map_pin p
@@ -60,17 +82,12 @@
             longitude = #{longitude},
             latitude = #{latitude},
             image_url = CASE WHEN #{imageUrl,jdbcType=VARCHAR} IS NULL THEN p.image_url
-                             ELSE NULLIF(#{imageUrl,jdbcType=VARCHAR}, '') END
+                             ELSE NULLIF(#{imageUrl,jdbcType=VARCHAR}, '') END,
+            image_path = CASE WHEN #{imagePath,jdbcType=VARCHAR} IS NULL THEN p.image_path
+                              ELSE NULLIF(#{imagePath,jdbcType=VARCHAR}, '') END
         WHERE p.id = #{pinId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
           AND p.map_id = #{mapId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
-          AND EXISTS (
-              SELECT 1 FROM public.travel_map m
-              JOIN public.user_account a
-                ON a.id = #{actorId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
-              WHERE m.id = p.map_id
-                AND a.status = 1
-                AND (m.owner_id = a.id OR (a.role = 'admin' AND m.visibility = 'public'))
-          )
+          AND <include refid="mayWritePin"/>
         RETURNING <include refid="pinColumns"/>
     </select>
 
@@ -79,14 +96,7 @@
         DELETE FROM public.map_pin p
         WHERE p.id = #{pinId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
           AND p.map_id = #{mapId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
-          AND EXISTS (
-              SELECT 1 FROM public.travel_map m
-              JOIN public.user_account a
-                ON a.id = #{actorId,typeHandler=com.guidepins.config.PostgresUuidTypeHandler}
-              WHERE m.id = p.map_id
-                AND a.status = 1
-                AND (m.owner_id = a.id OR (a.role = 'admin' AND m.visibility = 'public'))
-          )
+          AND <include refid="mayWritePin"/>
         RETURNING p.id
     </select>
 
@@ -106,7 +116,9 @@
                      OR p.longitude IS DISTINCT FROM #{longitude}
                      OR p.latitude IS DISTINCT FROM #{latitude}
                      OR (#{imageUrl,jdbcType=VARCHAR} IS NOT NULL
-                         AND p.image_url IS DISTINCT FROM NULLIF(#{imageUrl,jdbcType=VARCHAR}, '')))
+                         AND p.image_url IS DISTINCT FROM NULLIF(#{imageUrl,jdbcType=VARCHAR}, ''))
+                     OR (#{imagePath,jdbcType=VARCHAR} IS NOT NULL
+                         AND p.image_path IS DISTINCT FROM NULLIF(#{imagePath,jdbcType=VARCHAR}, '')))
           )
           AND EXISTS (
               SELECT 1 FROM public.user_account a

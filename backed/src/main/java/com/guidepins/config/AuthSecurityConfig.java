@@ -63,7 +63,7 @@ public class AuthSecurityConfig {
                         .requestMatchers("/api/auth/csrf", "/api/auth/register", "/api/auth/login",
                                 "/api/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/cities", "/api/cities/*/maps", "/api/cities/*/boundary",
-                                "/api/maps/*", "/api/maps/*/offline")
+                                "/api/maps/*", "/api/maps/*/offline", "/api/maps/*/pins/*/image")
                         .permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(sessions, AnonymousAuthenticationFilter.class);

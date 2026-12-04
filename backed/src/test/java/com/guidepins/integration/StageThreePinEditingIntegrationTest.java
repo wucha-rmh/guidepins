@@ -1,12 +1,16 @@
 package com.guidepins.integration;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -16,6 +20,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +32,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -49,6 +55,7 @@ class StageThreePinEditingIntegrationTest {
     private static final UUID CITY = UUID.fromString("32010000-0000-4000-8000-000000000001");
     private static final String PASSWORD = "GuidePins-Test-123!";
     private static final Path BASEMAP_ROOT = Path.of("target", "stage-three-basemap").toAbsolutePath();
+    private static final Path IMAGE_ROOT = Path.of("target", "pin-image-integration-" + UUID.randomUUID()).toAbsolutePath();
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
@@ -60,12 +67,14 @@ class StageThreePinEditingIntegrationTest {
         Files.write(cityDirectory.resolve("nanjing-z16.pmtiles"), new byte[] {1, 2, 3, 4, 5});
         Files.writeString(cityDirectory.resolve("boundary.geojson"), "{\"type\":\"FeatureCollection\",\"features\":[]}");
         registry.add("guidepins.basemap.root", BASEMAP_ROOT::toString);
+        registry.add("guidepins.pin-images.root", IMAGE_ROOT::toString);
     }
 
     @AfterAll
     static void removeFile() throws Exception {
         Files.deleteIfExists(BASEMAP_ROOT.resolve("320100-南京市").resolve("nanjing-z16.pmtiles"));
         Files.deleteIfExists(BASEMAP_ROOT.resolve("320100-南京市").resolve("boundary.geojson"));
+        Files.deleteIfExists(IMAGE_ROOT);
     }
 
     @BeforeEach
@@ -185,6 +194,79 @@ class StageThreePinEditingIntegrationTest {
         fields.put("imageUrl", "");
         JsonNode cleared = body(owner.send(HttpMethod.PATCH, path, fields).andExpect(status().isOk()).andReturn());
         assertTrue(cleared.path("imageUrl").isNull());
+    }
+
+    @Test
+    void uploadsReplacesAndRemovesPinImagesWithMapPermissions() throws Exception {
+        Client owner = registered("alice@example.test");
+        Client other = registered("bob@example.test");
+        Client admin = administrator();
+        Client guest = new Client();
+        UUID privateMap = createMap(owner, "私人地点", "private");
+        UUID publicMap = createMap(owner, "公开地点", "public");
+        Map<String, Object> fields = pin("中华门", "城门说明", 118.77, 32.01);
+        var first = pngImage(24, 16);
+        var replacement = pngImage(18, 9);
+        JsonNode created = body(owner.upload(HttpMethod.POST, pinsPath(privateMap), fields, first)
+                .andExpect(status().isCreated()).andReturn());
+        UUID pinId = UUID.fromString(created.path("id").asText());
+        String pinPath = pinPath(privateMap, pinId);
+        String url = created.path("imageUrl").asText();
+        assertTrue(url.startsWith(pinPath + "/image?v="));
+        assertFalse(created.has("imagePath"));
+        assertEquals(1, imageCount());
+
+        byte[] contents = mvc.perform(MockMvcRequestBuilders.get(url).cookie(owner.cookieArray()))
+                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(header().string("Cache-Control", "no-store")).andReturn().getResponse().getContentAsByteArray();
+        assertArrayEquals(first, contents);
+        mvc.perform(MockMvcRequestBuilders.get(url)).andExpect(status().isNotFound());
+        for (Client viewer : new Client[] {other, admin}) {
+            mvc.perform(MockMvcRequestBuilders.get(url).cookie(viewer.cookieArray())).andExpect(status().isNotFound());
+        }
+        owner.upload(HttpMethod.PATCH, pinPath, fields, new byte[] {1, 2, 3}).andExpect(status().isBadRequest());
+        other.upload(HttpMethod.PATCH, pinPath, fields, replacement).andExpect(status().isNotFound());
+        assertEquals(1, imageCount());
+        mvc.perform(MockMvcRequestBuilders.get(url).cookie(owner.cookieArray())).andExpect(content().bytes(first));
+
+        String newUrl = body(owner.upload(HttpMethod.PATCH, pinPath, fields, replacement)
+                .andExpect(status().isOk()).andReturn()).path("imageUrl").asText();
+        assertTrue(newUrl.startsWith(pinPath + "/image?v="));
+        assertNotEquals(url, newUrl);
+        owner.send(HttpMethod.PATCH, pinPath, fields).andExpect(jsonPath("$.data.imageUrl").value(newUrl));
+        assertEquals(1, imageCount());
+        mvc.perform(MockMvcRequestBuilders.get(newUrl).cookie(owner.cookieArray())).andExpect(content().bytes(replacement));
+        fields.put("removeImage", true);
+        owner.send(HttpMethod.PATCH, pinPath, fields).andExpect(status().isOk());
+        fields.remove("removeImage");
+        mvc.perform(MockMvcRequestBuilders.get(url).cookie(owner.cookieArray())).andExpect(status().isNotFound());
+        assertEquals(0, imageCount());
+
+        var publicPin = body(owner.upload(HttpMethod.POST, pinsPath(publicMap), fields, first)
+                .andExpect(status().isCreated()).andReturn());
+        String publicUrl = publicPin.path("imageUrl").asText();
+        mvc.perform(MockMvcRequestBuilders.get(publicUrl)).andExpect(status().isOk());
+        assertEquals(200, guest.get("/api/maps/" + publicMap).andReturn().getResponse().getStatus());
+        mvc.perform(MockMvcRequestBuilders.get(pinPath(privateMap, UUID.fromString(publicPin.path("id").asText())) + "/image"))
+                .andExpect(status().isNotFound());
+        UUID publicPinId = UUID.fromString(publicPin.path("id").asText());
+        owner.send(HttpMethod.DELETE, pinPath(publicMap, publicPinId), null).andExpect(status().isOk());
+        mvc.perform(MockMvcRequestBuilders.get(publicUrl)).andExpect(status().isNotFound());
+        assertEquals(0, imageCount());
+    }
+
+    private byte[] pngImage(int width, int height) throws Exception {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        var buffer = new ByteArrayOutputStream();
+        ImageIO.write(image, "PNG", buffer);
+        return buffer.toByteArray();
+    }
+
+    private long imageCount() throws Exception {
+        if (!Files.isDirectory(IMAGE_ROOT)) return 0;
+        try (var files = Files.list(IMAGE_ROOT)) {
+            return files.count();
+        }
     }
 
     @Test
@@ -345,6 +427,15 @@ class StageThreePinEditingIntegrationTest {
 
         Cookie[] cookieArray() {
             return cookies.entrySet().stream().map(entry -> new Cookie(entry.getKey(), entry.getValue())).toArray(Cookie[]::new);
+        }
+
+        ResultActions upload(HttpMethod method, String path, Object payload, byte[] bytes) throws Exception {
+            if (csrf == null) refreshCsrf();
+            var request = MockMvcRequestBuilders.multipart(method, path)
+                    .file(new MockMultipartFile("pin", "", "application/json", json.writeValueAsBytes(payload)))
+                    .file(new MockMultipartFile("image", "picture.png", "image/png", bytes))
+                    .cookie(cookieArray()).header("X-CSRF-TOKEN", csrf);
+            return mvc.perform(request);
         }
 
         ResultActions send(HttpMethod method, String path, Object payload) throws Exception {

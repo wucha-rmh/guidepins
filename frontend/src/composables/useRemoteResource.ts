@@ -10,7 +10,7 @@ export interface RemoteResource<T> {
   error: Ref<string>
   /** 后端明确表示资源不存在；界面据此给出返回入口而不是重试。 */
   notFound: Ref<boolean>
-  reload: () => Promise<void>
+  reload: (options?: { keepData?: boolean }) => Promise<void>
   reset: () => void
 }
 
@@ -41,7 +41,7 @@ export function useRemoteResource<T>(
     notFound.value = false
   }
 
-  async function reload() {
+  async function reload({ keepData = false } = {}) {
     activeRequest?.abort()
     clearTimeout(activeTimeout)
     const request = new AbortController()
@@ -49,7 +49,7 @@ export function useRemoteResource<T>(
     let timedOut = false
     activeTimeout = setTimeout(() => { timedOut = true; request.abort() }, REQUEST_TIMEOUT)
     const timeout = activeTimeout
-    data.value = null
+    if (!keepData) data.value = null
     state.value = 'loading'
     error.value = ''
     notFound.value = false
@@ -61,6 +61,7 @@ export function useRemoteResource<T>(
     } catch (cause) {
       // 页面离开或新请求取代旧请求时，不让旧结果覆盖当前页面。
       if (activeRequest !== request) return
+      data.value = null
       error.value = describeError(cause, timedOut)
       notFound.value = !timedOut && cause instanceof NotFoundError
       state.value = 'error'

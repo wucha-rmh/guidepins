@@ -1,10 +1,11 @@
-import { ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { errorMessage } from '../api/client'
 import { useAuth } from './useAuth'
+import { pinImageSource } from '../api/publicMap'
 import type { MapPin } from '../types/publicMap'
 import {
   createPin, deletePin, normalizeCoordinates, updatePin,
-  validatePinCoordinates, validatePinDescription, validatePinImageUrl, validatePinName,
+  validatePinCoordinates, validatePinDescription, validatePinImage, validatePinName, type PinWrite,
 } from '../api/pinEditing'
 import type { PinCoordinates, PinEditingTarget, PinFields } from '../types/pinEditing'
 
@@ -27,7 +28,13 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
   const phase = ref<PinEditingPhase>('idle')
   const target = shallowRef<PinEditingTarget | null>(null)
   const coordinates = shallowRef<PinCoordinates | null>(null)
-  const fields = ref<PinFields>({ name: '', description: '', imageUrl: '' })
+  const fields = ref<PinFields>({ name: '', description: '' })
+  const imageFile = shallowRef<File>()
+  const previewUrl = ref('')
+  const savedImage = ref('')
+  const removeImage = ref(false)
+  const imageError = ref('')
+  const imagePreview = computed(() => previewUrl.value || (removeImage.value ? '' : savedImage.value))
   const confirmingDelete = ref(false)
   const busy = ref(false)
   const error = ref('')
@@ -40,12 +47,23 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     notice.value = ''
   }
 
+  function releasePreview() {
+    if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+    previewUrl.value = ''
+    imageFile.value = undefined
+  }
+  onScopeDispose(releasePreview)
+
   function close() {
     editingMapId = ''
     phase.value = 'idle'
     target.value = null
     coordinates.value = null
-    fields.value = { name: '', description: '', imageUrl: '' }
+    fields.value = { name: '', description: '' }
+    releasePreview()
+    savedImage.value = ''
+    removeImage.value = false
+    imageError.value = ''
     confirmingDelete.value = false
   }
 
@@ -83,7 +101,8 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     editingMapId = mapId()
     target.value = { kind: 'edit', pinId: pin.id }
     coordinates.value = { longitude: pin.longitude, latitude: pin.latitude }
-    fields.value = { name: pin.name, description: pin.description ?? '', imageUrl: pin.imageUrl ?? '' }
+    fields.value = { name: pin.name, description: pin.description ?? '' }
+    savedImage.value = pinImageSource(pin.imageUrl)
     phase.value = 'editing'
   }
 
@@ -91,6 +110,27 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
   function moveTo(point: PinCoordinates) {
     if (phase.value !== 'editing') return
     coordinates.value = normalizeCoordinates(point)
+  }
+
+  function chooseImage(file: File) {
+    if (busy.value || phase.value !== 'editing') return
+    imageError.value = ''
+    try {
+      validatePinImage(file)
+      releasePreview()
+      previewUrl.value = URL.createObjectURL(file)
+      imageFile.value = file
+      removeImage.value = false
+    } catch (cause) {
+      imageError.value = errorMessage(cause)
+    }
+  }
+
+  function clearImage() {
+    if (busy.value || phase.value !== 'editing') return
+    releasePreview()
+    imageError.value = ''
+    removeImage.value = Boolean(savedImage.value)
   }
 
   async function save() {
@@ -101,13 +141,13 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     }
     const currentMapId = mapId()
     if (currentMapId !== editingMapId) { close(); return }
-    let payload: PinCoordinates & { name: string; description: string | null; imageUrl: string }
+    let payload: PinWrite
     try {
-      const { name, description, imageUrl } = fields.value
+      const { name, description } = fields.value
       payload = {
         name: validatePinName(name),
         description: validatePinDescription(description),
-        imageUrl: validatePinImageUrl(imageUrl),
+        removeImage: removeImage.value,
         ...validatePinCoordinates(coordinates.value.longitude, coordinates.value.latitude),
       }
     } catch (cause) {
@@ -120,8 +160,8 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
     const editing = target.value
     try {
       const result = editing.kind === 'create'
-        ? await createPin(currentMapId, payload)
-        : await updatePin(currentMapId, editing.pinId, payload)
+        ? await createPin(currentMapId, payload, imageFile.value)
+        : await updatePin(currentMapId, editing.pinId, payload, imageFile.value)
       if (editingMapId !== currentMapId) return
       close()
       notice.value = editing.kind === 'create' ? '图钉已添加。' : '图钉已保存。'
@@ -163,7 +203,7 @@ export function usePinEditing({ mapId, onSaved, onDeleted }: Options) {
   }
 
   return {
-    phase, target, coordinates, fields, confirmingDelete, busy, error, notice,
-    startPlacing, placeAt, startEditing, moveTo, cancel, discard, save, remove,
+    phase, target, coordinates, fields, confirmingDelete, busy, error, notice, imagePreview, imageError,
+    startPlacing, placeAt, startEditing, moveTo, chooseImage, clearImage, cancel, discard, save, remove,
   }
 }

@@ -89,7 +89,7 @@ try:
                GUIDEPINS_DB_USER="guidepins_app", GUIDEPINS_DB_PASSWORD="",
                GUIDEPINS_COOKIE_SECURE="false", GUIDEPINS_SERVER_PORT=str(api_port),
                GUIDEPINS_BASEMAP_ROOT=str(BASEMAP), GUIDEPINS_BACKEND_URL=f"http://127.0.0.1:{api_port}",
-               GUIDEPINS_AVATAR_ROOT=str(RESULT / "avatars"))
+               GUIDEPINS_AVATAR_ROOT=str(RESULT / "avatars"), GUIDEPINS_PIN_IMAGE_ROOT=str(RESULT / "pin-images"))
     api_log = (RESULT / "backend.log").open("w", encoding="utf-8"); logs.append(api_log)
     api = subprocess.Popen(["java", "-jar", str(ROOT / "backed/target/guidepins-backend-0.1.0-SNAPSHOT.jar"),
                             "--spring.config.import="], cwd=ROOT, env=env, stdout=api_log, stderr=api_log, creationflags=FLAGS)
@@ -145,7 +145,7 @@ try:
                 page.goto(target)
             # Hash 参数改变不一定重新读取相同地图；外部 API 布置用例后必须显式刷新。
             page.reload()
-            expect(page.get_by_role("button", name="主城区", exact=True)).to_be_enabled(timeout=30000)
+            expect(page.get_by_role("button", name="更多地图操作", exact=True)).to_be_enabled(timeout=30000)
             expect(page.locator(".basemap-state")).to_have_count(0)
             expect(page.locator(".map-bottom-note")).to_have_count(0)
             expect(page.locator(".maplibregl-ctrl-attrib")).to_be_visible()
@@ -166,7 +166,7 @@ try:
             x, y = coords[index]
             page.mouse.click(frame["x"] + frame["width"] / 2 + (x - (min(xs) + max(xs)) / 2) * size,
                              frame["y"] + frame["height"] / 2 + (y - (min(ys) + max(ys)) / 2) * size - 22)
-            expect(page.locator(".place-card h2")).to_have_text(points[index]["name"])
+            expect(page.locator(".place-card:focus h2")).to_have_text(points[index]["name"])
 
         def no_overflow():
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
@@ -253,11 +253,30 @@ try:
             trigger = page.get_by_role('button', name='显示元素', exact=True)
             trigger.click()
             master = page.get_by_role('button', name='地铁', exact=True)
+            chooser = page.get_by_role('button', name='线路', exact=True)
+            flyout = page.locator('.map-display-flyout')
+            back = page.get_by_role('button', name='返回', exact=True)
             routes = page.locator('.map-display-line')
+
+            def open_lines():
+                master.hover()
+                chooser.click()
+
             expect(page.locator('#map-display-panel input')).to_have_count(0)
-            expect(routes).to_have_count(15)
+            expect(routes).to_have_count(0)
+            expect(master).to_be_focused()
             expect(master).to_have_attribute('aria-pressed', 'true')
-            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(15)
+            expect(flyout).to_have_css('opacity', '0')
+            expect(flyout).to_have_css('pointer-events', 'none')
+            master.hover()
+            expect(flyout).to_have_css('opacity', '1')
+            metro_box, chooser_box = master.bounding_box(), chooser.bounding_box()
+            assert chooser_box['x'] + chooser_box['width'] < metro_box['x']
+            page.mouse.move(chooser_box['x'] + chooser_box['width'] / 2,
+                            chooser_box['y'] + chooser_box['height'] / 2, steps=12)
+            expect(flyout).to_have_css('opacity', '1')
+            trigger.hover()
+            expect(flyout).to_have_css('opacity', '0')
             canvas = page.locator('.maplibregl-canvas')
             # 暂时只令面板透明，仍保留焦点；比较画布时排除选项颜色变化造成的假阳性。
             screenshot_style = '.map-display-control { opacity: 0 !important; }'
@@ -268,10 +287,24 @@ try:
             expect(master).to_have_attribute('aria-pressed', 'false')
             expect(page.locator('#map-display-panel')).to_be_visible()
             assert master.evaluate('el => getComputedStyle(el).backgroundColor') != active_colour
-            expect(routes.first).to_be_disabled()
+            master.hover()
+            expect(chooser).to_have_count(0)
+            expect(routes).to_have_count(0)
             both_off = canvas.screenshot(style=screenshot_style, path=str(RESULT / '地铁显示-全部关闭.png'))
             assert both_off != before, '统一关闭地铁后实际画布应变化'
             master.click()
+            trigger.hover()
+            expect(flyout).to_have_css('opacity', '0')
+            trigger.press('Tab')
+            expect(master).to_be_focused()
+            expect(flyout).to_have_css('opacity', '1')
+            page.keyboard.press('Tab')
+            expect(chooser).to_be_focused()
+            expect(flyout).to_have_css('opacity', '1')
+            chooser.press('Enter')
+            expect(master).to_have_count(0)
+            expect(back).to_be_focused()
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(15)
             for button in routes.all():
                 if button.inner_text() != '3号线':
                     button.click(position={'x': 4, 'y': 20})
@@ -282,7 +315,10 @@ try:
             page.wait_for_timeout(500)
             only_third = canvas.screenshot(style=screenshot_style, path=str(RESULT / '地铁显示-仅3号线.png'))
             assert only_third != both_off and only_third != before
+            back.click()
+            expect(master).to_be_focused()
             master.click(); master.click()
+            open_lines()
             expect(third).to_have_attribute('aria-pressed', 'true')
             expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(1)
             third.focus(); page.keyboard.press('Space')
@@ -291,27 +327,44 @@ try:
             expect(third).to_have_attribute('aria-pressed', 'true')
             expect(page.locator('.place-card h2')).to_have_text(points[0]['name'])
             page.keyboard.press('Escape')
+            expect(master).to_be_focused()
+            expect(flyout).to_have_css('opacity', '1')
+            expect(routes).to_have_count(0)
+            expect(trigger).to_have_attribute('aria-expanded', 'true')
+            page.keyboard.press('Escape')
             expect(page.locator('#map-display-panel')).to_have_count(0)
             expect(trigger).to_be_focused()
             expect(page.locator('.place-card h2')).to_have_text(points[0]['name'])
             trigger.click()
+            open_lines()
+            page.get_by_role('button', name='更多地图操作', exact=True).click()
             page.get_by_role('button', name='主城区', exact=True).click()
             expect(page.locator('#map-display-panel')).to_have_count(0)
             trigger.click()
             expect(master).to_be_focused()
+            open_lines()
             routes.last.focus(); page.keyboard.press('Tab')
             expect(page.locator('#map-display-panel')).to_have_count(0)
-            check('地铁整行空白和文字点击、颜色反馈、总开关联动、15条线路多选、键盘及面板收起')
+            check('一级侧边悬停、跨按钮间隙、地铁关闭隐藏线路入口、键盘进入、即时多选和逐级返回')
+
+            for code, line_count in [('320200', 5), ('320300', 4), ('320400', 2), ('320600', 2), ('321100', 1)]:
+                page.locator('.map-city-switch select').select_option(f'{code}00-0000-4000-8000-000000000001')
+                expect(page.get_by_role('button', name='更多地图操作', exact=True)).to_be_enabled(timeout=30000)
+                trigger.click()
+                open_lines()
+                expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(line_count)
+                trigger.click()
 
             # 跨有地铁、无地铁城市及地图重建保留本次选择；失败重试也不能重置。
             page.locator('.map-city-switch select').select_option('32050000-0000-4000-8000-000000000001')
-            expect(page.get_by_role('button', name='主城区', exact=True)).to_be_enabled(timeout=30000)
+            expect(page.get_by_role('button', name='更多地图操作', exact=True)).to_be_enabled(timeout=30000)
             trigger.click()
+            open_lines()
             expect(routes).to_have_count(9)
             expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(9)
             page.get_by_role('button', name='1号线', exact=True).click()
             page.locator('.map-city-switch select').select_option('32090000-0000-4000-8000-000000000001')
-            expect(page.get_by_role('button', name='主城区', exact=True)).to_be_enabled(timeout=30000)
+            expect(page.get_by_role('button', name='更多地图操作', exact=True)).to_be_enabled(timeout=30000)
             expect(trigger).to_have_count(0)
             page.route('**/maps/320100.pmtiles*', lambda route: route.fulfill(status=503, body='test failure'))
             page.locator('.map-city-switch select').select_option(CITY)
@@ -321,22 +374,35 @@ try:
             page.get_by_role('button', name='重试加载底图', exact=True).click()
             expect(trigger).to_be_enabled(timeout=30000)
             trigger.click()
+            open_lines()
             expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(1)
             expect(third).to_have_attribute('aria-pressed', 'true')
-            page.keyboard.press('Escape')
+            trigger.click()
             page.goto(map_url)
             expect(page.locator('.map-pin-count')).to_contain_text('处地点')
             expect(trigger).to_be_enabled(timeout=30000)
             trigger.click()
+            open_lines()
             expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(1)
             expect(third).to_have_attribute('aria-pressed', 'true')
             page.reload()
             expect(trigger).to_be_enabled(timeout=30000)
             trigger.click()
             expect(master).to_have_attribute('aria-pressed', 'true')
+            open_lines()
             expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(15)
-            page.keyboard.press('Escape')
-            check('线路目录完整且同号线路按城市隔离、无地铁隐藏入口、切图及失败重试保留选线、刷新恢复默认')
+            for route in routes.all():
+                route.click()
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(0)
+            back.click()
+            master.hover()
+            expect(chooser).to_have_count(0)
+            expect(master).to_have_attribute('aria-pressed', 'false')
+            master.click()
+            open_lines()
+            expect(page.locator('.map-display-line[aria-pressed="true"]')).to_have_count(15)
+            trigger.click()
+            check('六城跨城选线保留、刷新及重试、全部停用隐藏入口、总开关恢复全部线路')
 
         if not visual_only:
             page.goto(origin)
@@ -346,12 +412,33 @@ try:
             expect(page.locator("#city-picker-panel")).to_be_visible()
             page.get_by_role("combobox", name="省份").select_option("32")
             page.locator(".city-choice").filter(has_text="南京").click()
-            expect(page.get_by_role("button", name="主城区", exact=True)).to_be_enabled(timeout=30000)
+            more = page.get_by_role("button", name="更多地图操作", exact=True)
+            urban = page.get_by_role("button", name="主城区", exact=True)
+            city_view = page.get_by_role("button", name="查看全市", exact=True)
+            expect(more).to_be_visible(timeout=30000)
+            expect(urban).to_be_hidden()
+            expect(city_view).to_be_hidden()
+            more.click()
+            expect(page.locator(".map-pin-count")).to_have_count(0)
+            expect(urban).to_be_visible()
+            city_view.click()
+            expect(more).to_have_attribute("aria-expanded", "false")
+            expect(more).to_be_focused()
+            more.click()
+            urban.click()
+            expect(more).to_have_attribute("aria-expanded", "false")
             page.locator(".public-map-card").filter(has_text=travel["name"]).click()
             expect(page.locator(".map-pin-count")).to_have_text("3 处地点")
+            expect(page.locator(".map-pin-count")).to_be_hidden()
+            expect(page.locator(".map-caption")).to_have_count(0)
+            more.click()
+            expect(page.locator(".map-pin-count")).to_be_visible()
+            expect(page.get_by_role("button", name="新增图钉", exact=True)).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(page.locator(".map-pin-count")).to_be_hidden()
             expect(page.locator(".pin-list")).to_have_count(0)
             expect(page.locator(".place-card")).to_have_count(0)
-            check("首页选城、公共地图、默认无地点列表和卡片")
+            check("首页选城、主城区和全市视野菜单、公共地图、默认无地点列表和卡片")
             ready_map()
             click_pin(0)
             expect(page.locator(".place-card")).to_have_count(1)
@@ -377,20 +464,33 @@ try:
             assert abs(resized["width"] - moved["width"] - 72) <= 1
             assert abs(resized["height"] - moved["height"] - 52) <= 1
             click_pin(1)
-            assert page.locator(".place-card").bounding_box() == resized
-            expect(page.locator(".place-description")).to_have_count(0)
-            expect(page.locator(".place-image")).to_have_count(0)
-            page.get_by_role("button", name="恢复默认位置和大小").click()
-            restored = page.locator(".place-card").bounding_box()
+            first = page.locator(".place-card").filter(has=page.get_by_role("heading", name=points[0]["name"], exact=True))
+            second = page.locator(".place-card").filter(has=page.get_by_role("heading", name=points[1]["name"], exact=True))
+            assert first.bounding_box() == resized
+            assert second.bounding_box()["width"] == card["width"]
+            expect(second.locator(".place-description,.place-image")).to_have_count(0)
+            first.get_by_role("button", name="最小化浮窗").click()
+            second.get_by_role("button", name="最小化浮窗").click()
+            dock = page.locator(".floating-pin-dock")
+            expect(dock.get_by_role("button")).to_have_text([points[1]["name"], points[0]["name"]])
+            trigger_box = page.get_by_role("button", name="显示元素", exact=True).bounding_box()
+            bottom_button = dock.get_by_role("button").last.bounding_box()
+            assert bottom_button["width"] == trigger_box["width"] and bottom_button["height"] == 44
+            assert abs(trigger_box["y"] - bottom_button["y"] - bottom_button["height"] - 8) <= 1
+            dock.get_by_role("button", name="恢复浮窗 " + points[0]["name"], exact=True).click()
+            assert first.bounding_box() == resized
+            expect(second).to_be_hidden()
+            first.get_by_role("button", name="恢复默认位置和大小").click()
+            restored = first.bounding_box()
             assert restored["width"] == card["width"] and restored["x"] == card["x"] and restored["y"] == card["y"]
             page.keyboard.press("Escape")
-            expect(page.locator(".place-card")).to_have_count(0)
+            expect(first).to_have_count(0)
             assert page.locator(".maplibregl-canvas").evaluate("el => el === document.activeElement")
-            click_pin(2)
-            frame = page.locator(".basemap-canvas").bounding_box()
-            page.mouse.click(frame["x"] + frame["width"] - 100, frame["y"] + frame["height"] - 100)
+            click_pin(1)
+            expect(dock.get_by_role("button")).to_have_count(0)
+            page.keyboard.press("Escape")
             expect(page.locator(".place-card")).to_have_count(0)
-            check("全页面浮窗、缩放、切换图钉保留布局、重置、Esc与空白关闭")
+            check("全页面独立浮窗、拖动缩放、最小化叠放、恢复和关闭")
 
             # 通过真实表单登录，保留登录前地图回跳。
             page.goto(origin + "/#/auth?redirect=" + f"/cities/{CITY}/maps/{map_id}")
@@ -425,40 +525,49 @@ try:
             expect(page.locator("#pin-editing-name")).to_have_value(points[0]["name"])
             updated_description = points[0]["description"] + "\n出发前记得看看天气。"
             page.locator("#pin-editing-description").fill(updated_description)
-            image_url = "https://images.example.test/guidepins-picture.png"
             picture = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j7x0AAAAASUVORK5CYII=")
-            page.route(image_url, lambda route: route.fulfill(content_type="image/png", body=picture))
-            page.locator("#pin-editing-image-url").fill(image_url)
+            page.locator("#pin-editing-image").set_input_files(
+                {"name": "地点图片.png", "mimeType": "image/png", "buffer": picture})
+            expect(page.locator(".pin-image-preview")).to_have_js_property("naturalWidth", 1)
+            preview_url = page.locator(".pin-image-preview").get_attribute("src")
+            assert preview_url.startswith("blob:")
             page.set_viewport_size({"width": 1000, "height": 760})
             expect(page.locator("#pin-editing-description")).to_have_value(updated_description)
-            expect(page.locator("#pin-editing-image-url")).to_have_value(image_url)
+            expect(page.locator(".pin-image-preview")).to_have_attribute("src", preview_url)
             page.get_by_role("button", name="恢复默认位置和大小").click()
-            expect(page.locator("#pin-editing-image-url")).to_have_value(image_url)
+            expect(page.locator(".pin-image-preview")).to_have_attribute("src", preview_url)
             page.set_viewport_size({"width": 1440, "height": 900})
             page.get_by_role("button", name="保存图钉", exact=True).click()
             expect(page.locator(".place-card h2")).to_have_text(points[0]["name"], timeout=15000)
             loaded_image = page.get_by_role("img", name=points[0]["name"] + "的图片")
             expect(loaded_image).to_be_visible()
             expect(loaded_image).to_have_js_property("naturalWidth", 1)
+            image_url = loaded_image.get_attribute("src")
+            assert image_url.startswith("/api/maps/") and "/image?v=" in image_url
             expect(page.locator(".place-description")).to_have_text(updated_description)
             page.screenshot(path=str(RESULT / "桌面地点图片卡片.png"))
-            check("图钉图片链接保存、卡片图片加载及说明保留")
+            check("图钉图片上传、本地预览、浮窗草稿保留及在线图片读取")
             page.locator(".sidebar-toggle").click()
             expect(page.locator(".map-sidebar")).to_be_hidden()
             page.get_by_role("button", name="编辑地点", exact=True).click()
             expect(page.locator(".map-sidebar")).to_be_hidden()
             assert page.locator("#pin-editing-name").evaluate("el => el === document.activeElement")
-            expect(page.locator("#pin-editing-image-url")).to_have_value(image_url)
+            expect(page.locator(".pin-image-preview")).to_have_attribute("src", image_url)
             page.locator(".pin-editing-panel").get_by_role("button", name="取消", exact=True).click()
             expect(page.locator(".place-card h2")).to_have_text(points[0]["name"])
             page.get_by_role("button", name="关闭地点详情", exact=True).click()
+            expect(page.get_by_role("button", name="新增图钉", exact=True)).to_have_count(0)
+            more.click()
             page.get_by_role("button", name="新增图钉", exact=True).click()
+            expect(more).to_have_attribute("aria-expanded", "false")
             frame = page.locator(".basemap-canvas").bounding_box()
             page.mouse.click(frame["x"] + frame["width"] * .36, frame["y"] + frame["height"] / 2)
             expect(page.locator("#pin-editing-name")).to_be_visible()
             page.locator("#pin-editing-name").fill("临时歇脚点")
             page.get_by_role("button", name="保存图钉", exact=True).click()
             expect(page.locator(".place-card h2")).to_have_text("临时歇脚点")
+            expect(page.locator(".map-pin-notice")).to_have_text("图钉已添加。")
+            expect(page.locator(".map-pin-notice")).to_have_text("", timeout=5000)
             page.get_by_role("button", name="编辑地点", exact=True).click()
             page.get_by_role("button", name="删除图钉", exact=True).click()
             page.locator(".pin-editing-confirm").get_by_role("button", name="确认删除", exact=True).click()
@@ -496,11 +605,23 @@ try:
             assert card["y"] >= canvas["y"] and card["y"] + card["height"] <= canvas["y"] + canvas["height"]
             assert page.locator(".place-card-body").evaluate("el => el.scrollHeight > el.clientHeight")
             assert page.evaluate("window.uiInjected") is None
+            page.get_by_role("button", name="最小化浮窗").click()
+            restore = page.get_by_role("button", name="恢复浮窗 " + long_name, exact=True)
+            label = restore.locator(".floating-pin-restore-label > span")
+            expect(label).to_have_css("text-overflow", "clip")
+            assert label.evaluate("el => el.scrollWidth > el.clientWidth")
+            restore.hover()
+            page.wait_for_function("""() => {
+                const label = document.querySelector('.floating-pin-restore:hover .floating-pin-restore-label > span')
+                return label && new DOMMatrix(getComputedStyle(label).transform).m41 < -6
+            }""")
+            assert restore.bounding_box()["width"] == page.get_by_role("button", name="显示元素", exact=True).bounding_box()["width"]
             page.locator(".close-map").click()
             expect(page.locator(".place-card")).to_have_count(0)
+            expect(page.locator(".floating-pin-dock")).to_have_count(0)
             page.goto(f"{origin}/#/cities/{CITY}/maps/{empty['id']}")
             expect(page.locator(".map-empty-note")).to_be_visible()
-            check("长标题、长正文、卡片内部滚动、文本注入、切换与空地图")
+            check("长标题裁切及悬停滚动、卡片内部滚动、文本注入、切换与空地图")
             points[2] = third
             write("PATCH", f"/api/maps/{map_id}/pins/{third['id']}", {"name": third['name'], "description": third['description'], "longitude": third['longitude'], "latitude": third['latitude']})
 
@@ -508,10 +629,10 @@ try:
                             "longitude": points[1]['longitude'], "latitude": points[1]['latitude']})
             points.append(overlap)
             ready_map(); click_pin(1); click_pin(3); click_pin(1)
-            expect(page.locator(".place-card")).to_have_count(1)
+            expect(page.locator(".place-card")).to_have_count(2)
             write("DELETE", f"/api/maps/{map_id}/pins/{overlap['id']}")
             points.pop()
-            check("完全重叠图钉重复点击轮换，始终只展示一个地点")
+            check("完全重叠图钉重复点击轮换，独立浮窗不重复创建")
 
             # 在第二个浏览器复核地图点选链路，避免只在开发浏览器中成立。
             chrome = playwright.chromium.launch(channel="chrome", headless=True)
@@ -519,7 +640,7 @@ try:
             edge_page = page
             page = chrome_context.new_page()
             page.on("pageerror", lambda error: summary["scriptErrors"].append(str(error)))
-            page.route(image_url, lambda route: route.fulfill(status=404))
+            page.route(lambda url: url.endswith(image_url), lambda route: route.fulfill(status=404))
             verify_metro_display()
             ready_map(); click_pin(0)
             expect(page.locator(".place-description")).to_have_text(updated_description)
@@ -528,7 +649,6 @@ try:
 
             phone = chrome.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
             page = phone.new_page()
-            page.route(image_url, lambda route: route.fulfill(content_type="image/png", body=picture))
             ready_map()
             expect(page.locator(".map-sidebar")).to_be_hidden()
             click_pin(0)
@@ -587,7 +707,7 @@ try:
             expect(guest_page.locator('.city-select-button')).to_be_visible()
             # 访客从地图头像进入时，登录返回个人主页后仍可回到该地图。
             guest_page.goto(map_url)
-            expect(guest_page.get_by_role('button', name='主城区', exact=True)).to_be_enabled(timeout=30000)
+            expect(guest_page.get_by_role('button', name='更多地图操作', exact=True)).to_be_enabled(timeout=30000)
             guest_page.get_by_role('link', name='个人主页', exact=True).click()
             expect(guest_page.locator('#auth-identifier')).to_be_visible()
             guest_page.get_by_role('link', name='先随意逛逛 →', exact=True).click()
@@ -762,15 +882,27 @@ try:
             ready_map(); no_overflow(); click_pin(0)
             page.get_by_role('button', name='显示元素', exact=True).click()
             control_box = page.locator('.map-display-control').bounding_box()
-            panel_box = page.locator('#map-display-panel').bounding_box()
             attribution_box = page.locator('.maplibregl-ctrl-attrib').bounding_box()
             frame_box = page.locator('.basemap-viewport').bounding_box()
-            assert panel_box['y'] >= frame_box['y']
-            assert panel_box['x'] >= frame_box['x']
-            assert panel_box['x'] + panel_box['width'] <= frame_box['x'] + frame_box['width']
-            assert panel_box['y'] + panel_box['height'] < control_box['y']
             assert control_box['y'] + control_box['height'] < attribution_box['y']
-            page.screenshot(animations='disabled', path=str(RESULT / f'地铁显示面板-{width}.png'))
+            for level in ('显示元素', '地铁线路'):
+                panel_box = page.locator('#map-display-panel').bounding_box()
+                assert panel_box['y'] >= frame_box['y']
+                assert panel_box['x'] >= frame_box['x']
+                assert panel_box['x'] + panel_box['width'] <= frame_box['x'] + frame_box['width']
+                assert panel_box['x'] + panel_box['width'] < control_box['x']
+                assert abs(panel_box['y'] + panel_box['height'] - control_box['y'] - control_box['height']) <= 1
+                page.screenshot(animations='disabled', path=str(RESULT / f'{level}-面板-{width}.png'))
+                if level == '显示元素':
+                    assert panel_box['width'] < 110
+                    page.get_by_role('button', name='地铁', exact=True).hover()
+                    chooser = page.get_by_role('button', name='线路', exact=True)
+                    expect(page.locator('.map-display-flyout')).to_have_css('opacity', '1')
+                    chooser_box = chooser.bounding_box()
+                    assert frame_box['x'] <= chooser_box['x'] and chooser_box['x'] + chooser_box['width'] <= panel_box['x']
+                    page.screenshot(animations='disabled', path=str(RESULT / f'线路侧边-面板-{width}.png'))
+                    chooser.click()
+            page.keyboard.press('Escape')
             page.keyboard.press('Escape')
             page.screenshot(animations="disabled", path=str(RESULT / f"地点摘要-{width}.png"))
             page.screenshot(animations="disabled", path=str(RESULT / f"地点详情-{width}.png"))

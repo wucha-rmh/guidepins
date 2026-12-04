@@ -3,6 +3,7 @@ import { onMounted, onScopeDispose, ref, watch } from 'vue'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import StatePanel from './StatePanel.vue'
 import MapDisplayControl from './MapDisplayControl.vue'
+import MapPinMenu from './MapPinMenu.vue'
 import { useMetroDisplay } from '../composables/useMetroDisplay'
 import { hasMetroLayers, metroLinesFor } from '../lib/basemap/metro'
 import type { City } from '../types/city'
@@ -20,11 +21,14 @@ const props = defineProps<{
   draftPin: DraftPoint | null
   /** 放置新图钉模式：点空白处取点，光标改为十字。 */
   placing: boolean
+  /** 打开具体地图后，菜单才展示图钉数量和有权限的操作。 */
+  pinMenu?: { mapId: string; count: number; canAdd: boolean; busy: boolean }
 }>()
 const emit = defineEmits<{
   selectPin: [pinId: string]
   pick: [point: DraftPoint]
   moveDraft: [point: DraftPoint]
+  addPin: []
 }>()
 
 const container = ref<HTMLElement | null>(null)
@@ -72,6 +76,11 @@ watch(metroDisplay, (value) => basemap?.setMetroDisplay(value))
 function focusCanvas() {
   container.value?.querySelector('canvas')?.focus({ preventScroll: true })
 }
+
+function fitView(view: 'urban' | 'city') {
+  if (view === 'urban') basemap?.fitUrban()
+  else basemap?.fitCity()
+}
 defineExpose({ focusCanvas })
 
 onMounted(load)
@@ -83,22 +92,16 @@ onScopeDispose(() => basemap?.destroy())
   <section class="basemap-viewport" :aria-label="`${city.name}底图`" :aria-busy="state === 'loading'">
     <div ref="container" class="basemap-canvas"></div>
     <slot />
-    <div class="map-caption">
-      <strong>{{ city.name }}</strong>
-      <span v-if="pins.length" class="map-pin-count">{{ pins.length }} 处地点</span>
+    <div v-if="state === 'ready'" class="map-view-actions" role="group" aria-label="地图工具">
+      <MapPinMenu :key="pinMenu?.mapId" :count="pinMenu?.count" :can-add="pinMenu?.canAdd" :busy="pinMenu?.busy"
+        @fit="fitView" @add="emit('addPin')" />
     </div>
-    <div class="map-view-actions" role="group" aria-label="地图视野">
-      <button class="button button--secondary" type="button" :disabled="state !== 'ready'"
-        @click="basemap?.fitUrban()">主城区</button>
-      <button class="button button--secondary" type="button" :disabled="state !== 'ready'"
-        @click="basemap?.fitCity()">查看全市</button>
-    </div>
-    <slot v-if="state === 'ready'" name="pin-tools" />
     <MapDisplayControl v-if="hasMetroLayers(city.code)" :model-value="metroDisplay" :disabled="state !== 'ready'"
       :lines="metroLinesFor(city.code)" @update:model-value="setMetroDisplay" />
-    <p v-if="placing && state === 'ready'" class="map-placing-hint" role="status">
-      点击地图放置新图钉 · 按 Esc 取消
-    </p>
+    <div v-if="placing && state === 'ready'" class="map-placing-hint">
+      <span role="status">点击地图放置新图钉</span>
+      <slot name="cancel-placement" />
+    </div>
     <div v-if="state !== 'ready'" class="basemap-state">
       <StatePanel :kind="state" :title="state === 'loading' ? '正在加载底图' : '底图加载失败'"
         :description="state === 'loading' ? '正在读取地图，请稍候。' : error" retry-label="重试加载底图" @retry="load" />

@@ -1,16 +1,31 @@
-/* 署名留在最下方，面板从入口向上展开，不占用地图工作区。 */
-.map-display-control { position: absolute; z-index: 4; right: 16px; bottom: 48px; }
-.map-display-trigger { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-secondary); background: var(--paper); font-size: .875rem; }
+/* 面板向左展开，右侧上方留给收起的图钉浮窗。 */
+.map-display-control { position: absolute; z-index: 31; right: var(--map-controls-right); bottom: var(--map-controls-bottom); }
+.map-display-trigger { display: flex; align-items: center; gap: 8px; width: var(--map-display-trigger-width); height: var(--map-display-trigger-height); padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-secondary); background: var(--paper); font-size: .875rem; white-space: nowrap; }
 .map-display-trigger:hover, .map-display-trigger[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
 .map-display-trigger:disabled { opacity: .45; }
-.map-display-trigger svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.map-display-panel { position: absolute; right: 0; bottom: calc(100% + 8px); display: flex; flex-direction: column; gap: 8px; width: 240px; max-height: min(440px, calc(100cqh - 112px)); padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: 0 4px 16px rgb(35 42 36 / 8%); }
+.map-display-trigger svg { flex: none; width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.map-display-panel { position: absolute; right: calc(100% + 8px); bottom: 0; display: flex; flex-direction: column; gap: 8px; width: 240px; max-width: calc(100cqw - 148px); max-height: min(440px, calc(100cqh - 112px)); padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); box-shadow: 0 4px 16px rgb(35 42 36 / 8%); }
+.map-display-panel--elements { width: max-content; padding: 4px; }
+.map-display-row { position: relative; }
+/* 留出鼠标跨过间隙的命中区；淡出时让出鼠标命中，但保留 Tab 顺序。 */
+.map-display-flyout { position: absolute; top: 0; right: 100%; display: flex; align-items: center; min-height: 100%; padding-right: 10px; white-space: nowrap; opacity: 0; pointer-events: none; }
+.map-display-row:hover .map-display-flyout,
+.map-display-row:has(.map-display-master:focus-visible) .map-display-flyout,
+.map-display-flyout:focus-within { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .map-display-flyout { opacity: 1; pointer-events: auto; }
+}
+.map-display-header { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.map-display-navigation { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; min-height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--text-secondary); background: var(--paper); font-size: .875rem; }
+.map-display-navigation:hover { color: var(--accent); background: var(--accent-soft); }
+.map-display-navigation svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.map-display-title { color: var(--text); font-size: .875rem; font-weight: 600; }
 .map-display-option { width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 4px; color: var(--muted); background: var(--surface); font-size: .875rem; line-height: 1.6; text-align: left; }
 .map-display-option[aria-pressed="true"] { color: var(--accent); background: #e5eee7; }
 .map-display-option:hover { background: #e9ebe7; }
 .map-display-option[aria-pressed="true"]:hover { background: #dbe8df; }
 .map-display-option:disabled { color: #858c85; background: var(--surface); }
-.map-display-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.map-display-master { flex-shrink: 0; font-weight: 500; }
+.map-display-option:focus-visible, .map-display-navigation:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.map-display-master { min-width: 68px; font-weight: 500; text-align: center; }
 .map-display-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .map-display-line[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--metro-line-color); }

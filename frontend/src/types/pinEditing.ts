@@ -10,7 +10,6 @@ export interface PinCoordinates {
 export interface PinFields {
   name: string
   description: string
-  imageUrl: string
 }
 
 /** 正在编辑的对象：新建时没有 pinId，修改时指向详情里已有的图钉。 */

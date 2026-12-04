@@ -116,7 +116,9 @@ try:
         online_errors = []
         page.on("pageerror", lambda error: online_errors.append(str(error)))
         page.goto(f"{origin}/#/cities/{CITY}/maps/{map_id}")
-        expect(page.get_by_role("button", name="主城区", exact=True)).to_be_enabled(timeout=30000)
+        more = page.get_by_role("button", name="更多地图操作", exact=True)
+        expect(more).to_be_enabled(timeout=30000)
+        more.click()
         page.get_by_role("button", name="主城区", exact=True).click()
         page.wait_for_timeout(700)
         page.wait_for_load_state("networkidle")

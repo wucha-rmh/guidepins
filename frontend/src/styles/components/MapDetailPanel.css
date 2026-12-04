@@ -12,7 +12,7 @@
 .icon-button svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .place-card-body { display: grid; gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 14px; scrollbar-width: thin; }
 .place-card-body:empty { display: none; }
-.place-image { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 8px; background: var(--surface); }
+.place-image { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 8px; }
 .place-description { color: var(--text-secondary); font-size: .875rem; line-height: 1.8; overflow-wrap: anywhere; white-space: pre-wrap; }
-.place-card-actions { display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; margin-top: auto; padding: 8px 32px 8px 14px; border-top: 1px solid var(--line); }
+.place-card-actions { display: flex; align-items: center; flex-shrink: 0; margin-top: auto; padding: 8px 14px; border-top: 1px solid var(--line); }
 .place-card .text-link { padding: 4px 0; border: 0; color: var(--accent); background: transparent; font-size: .875rem; line-height: 1.6; text-align: left; }

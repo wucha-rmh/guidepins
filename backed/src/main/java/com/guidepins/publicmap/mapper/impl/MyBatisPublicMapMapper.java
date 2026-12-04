@@ -71,9 +71,20 @@ public class MyBatisPublicMapMapper implements PublicMapDataMapper {
     }
 
     @Override
+    public Optional<String> findPinImage(UUID mapId, UUID pinId, UUID viewerId) {
+        return Optional.ofNullable(pins.selectPin(mapId, pinId, viewerId)).map(MapPinRow::getImagePath);
+    }
+
+    @Override
+    public Optional<ImageReference> lockPinForWrite(UUID mapId, UUID pinId, UUID actorId) {
+        return Optional.ofNullable(pins.lockPinForWrite(mapId, pinId, actorId))
+                .map(row -> new ImageReference(row.getImagePath()));
+    }
+
+    @Override
     public Optional<MapPin> insertPin(UUID mapId, UUID actorId, String name, String description,
-                                      double longitude, double latitude, String imageUrl) {
-        MapPinRow row = pins.insertPin(mapId, actorId, name, description, longitude, latitude, imageUrl);
+                                      double longitude, double latitude, String imageUrl, String imagePath) {
+        MapPinRow row = pins.insertPin(mapId, actorId, name, description, longitude, latitude, imageUrl, imagePath);
         if (row == null) {
             return Optional.empty();
         }
@@ -84,10 +95,10 @@ public class MyBatisPublicMapMapper implements PublicMapDataMapper {
 
     @Override
     public Optional<MapPin> updatePin(UUID mapId, UUID pinId, UUID actorId, String name, String description,
-                                      double longitude, double latitude, String imageUrl) {
+                                      double longitude, double latitude, String imageUrl, String imagePath) {
         // 更新时间判断需要旧值，因此必须在图钉更新之前执行；失败时由事务整体回滚。
-        pins.touchMapOnPinChange(mapId, pinId, actorId, name, description, longitude, latitude, imageUrl);
-        return Optional.ofNullable(pins.updatePin(mapId, pinId, actorId, name, description, longitude, latitude, imageUrl))
+        pins.touchMapOnPinChange(mapId, pinId, actorId, name, description, longitude, latitude, imageUrl, imagePath);
+        return Optional.ofNullable(pins.updatePin(mapId, pinId, actorId, name, description, longitude, latitude, imageUrl, imagePath))
                 .map(MyBatisPublicMapMapper::toPin);
     }
 
@@ -110,6 +121,9 @@ public class MyBatisPublicMapMapper implements PublicMapDataMapper {
     }
 
     private static MapPin toPin(MapPinRow row) {
-        return new MapPin(row.getId(), row.getName(), row.getDescription(), row.getLongitude(), row.getLatitude(), row.getImageUrl());
+        // 每次替换使用不同地址，浏览器不会继续复用前一张图片的已解码内容。
+        String imageUrl = row.getImagePath() == null ? row.getImageUrl()
+                : "/api/maps/" + row.getMapId() + "/pins/" + row.getId() + "/image?v=" + row.getImagePath();
+        return new MapPin(row.getId(), row.getName(), row.getDescription(), row.getLongitude(), row.getLatitude(), imageUrl);
     }
 }

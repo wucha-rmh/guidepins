@@ -1,11 +1,44 @@
 /* 桌面浮窗覆盖可见页面，浮窗外的空白让鼠标与触摸事件落到页面。 */
 .floating-pin-anchor { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 .floating-pin-area { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
-.floating-pin-area--narrow { position: absolute; inset: 76px 12px 104px; z-index: 3; }
+.floating-pin-area--narrow { position: absolute; z-index: 3; }
+.floating-pin-plane { position: absolute; inset: 0; z-index: 0; }
+.floating-pin-area--narrow .floating-pin-plane { inset: 76px 12px 104px; }
 .floating-pin-window { position: absolute; top: 0; left: 0; pointer-events: auto; }
 .floating-pin-window > .place-card { width: 100%; height: 100%; }
 .floating-pin-window .place-card-heading { cursor: grab; touch-action: none; }
 .floating-pin-window.dragging .place-card-heading { cursor: grabbing; }
+.floating-pin-dock {
+  --pin-dock-bottom: calc(var(--map-controls-bottom) + var(--map-display-trigger-height) + 8px);
+  position: absolute;
+  z-index: 1;
+  right: calc(var(--pin-dock-right-inset) + var(--map-controls-right));
+  bottom: calc(var(--pin-dock-bottom-inset) + var(--pin-dock-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: max(44px, calc(var(--pin-map-height) - var(--pin-dock-bottom) - 112px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  direction: rtl;
+  pointer-events: auto;
+}
+.floating-pin-restore { justify-content: flex-start; flex: none; width: var(--map-display-trigger-width); height: 44px; padding-inline: 12px; direction: ltr; }
+.floating-pin-restore:focus-visible { outline-offset: -3px; }
+.floating-pin-restore svg { flex: none; width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.floating-pin-restore-label { flex: 1; min-width: 0; overflow: hidden; text-align: left; }
+.floating-pin-restore-label > span { display: block; overflow: hidden; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .floating-pin-restore[data-title-overflow]:is(:hover, :focus-visible) .floating-pin-restore-label > span {
+    width: max-content;
+    animation: floating-pin-title-scroll var(--title-duration) linear(0, 1 var(--title-scroll-end), 1) .2s infinite;
+  }
+}
+@keyframes floating-pin-title-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--title-offset)); }
+}
 
 .floating-pin-handle { position: absolute; z-index: 1; width: 26px; height: 26px; touch-action: none; }
 .floating-pin-handle::after { content: ''; position: absolute; width: 9px; height: 9px; inset: auto 5px 5px auto; border: solid var(--accent); border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: 2px; opacity: .65; }

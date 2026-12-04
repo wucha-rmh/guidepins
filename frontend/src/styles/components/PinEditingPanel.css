@@ -5,6 +5,9 @@
 .pin-editing-panel .form-field textarea { min-width: 0; width: 100%; min-height: 96px; padding: 10px 12px; border: 1px solid var(--control-line); border-radius: 8px; color: var(--text); background: var(--paper); font: inherit; font-size: .875rem; line-height: 1.7; resize: vertical; }
 .pin-editing-panel textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .pin-editing-panel textarea:disabled { background: var(--surface); }
+.pin-image-field { display: grid; gap: 8px; }
+.pin-image-label { color: var(--text-secondary); font-size: .875rem; }
+.pin-image-preview { display: block; width: 100%; max-height: 180px; object-fit: contain; border-radius: 8px; }
 .pin-editing-coordinates { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-secondary); font-size: .75rem; line-height: 1.7; font-variant-numeric: tabular-nums; }
 .pin-editing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pin-editing-actions > .button { justify-self: start; min-height: 40px; font-size: .875rem; }
@@ -13,9 +16,9 @@
 .pin-editing-confirm { display: grid; gap: 10px; padding: 12px; border: 1px solid #e2c7bb; border-radius: 10px; background: #fbf6f3; }
 .pin-editing-confirm p { color: #8b352a; font-size: .75rem; line-height: 1.8; }
 
-.map-pin-tools { position: absolute; z-index: 1; top: 66px; left: 16px; display: grid; justify-items: start; gap: 6px; }
-.map-pin-tools .button { min-height: 36px; padding: 6px 12px; }
-.map-pin-notice { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--accent); background: var(--paper); font-size: .75rem; }
+.map-pin-notice { position: absolute; z-index: 2; bottom: 54px; left: 50%; transform: translateX(-50%); pointer-events: none; }
+.map-pin-notice > span { display: block; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); background: var(--paper); font-size: .875rem; white-space: nowrap; }
 
-/* 放置新图钉时压在地图左下角，点击穿透到地图本身。 */
-.map-placing-hint { position: absolute; z-index: 2; bottom: 16px; left: 16px; max-width: calc(100% - 32px); padding: 10px 14px; border: 1px solid #e7d7c9; border-radius: 8px; color: #a65330; background: #fdf7f2; font-size: .875rem; line-height: 1.6; pointer-events: none; }
+/* 放置提示仅在取点时出现，提示文字让点击落到底图上。 */
+.map-placing-hint { position: absolute; z-index: 2; bottom: 54px; left: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 8px 12px; border: 1px solid #e7d7c9; border-radius: 8px; color: #a65330; background: #fdf7f2; font-size: .875rem; line-height: 1.6; pointer-events: none; }
+.map-placing-hint button { padding: 0; border: 0; background: transparent; pointer-events: auto; }

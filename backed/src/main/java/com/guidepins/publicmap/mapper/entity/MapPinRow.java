@@ -21,4 +21,5 @@ public class MapPinRow {
     private double longitude;
     private double latitude;
     private String imageUrl;
+    private String imagePath;
 }

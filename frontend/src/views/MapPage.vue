@@ -14,6 +14,7 @@ import '../styles/components/MapDetailPanel.css'
 import BasemapViewport from '../components/BasemapViewport.vue'
 import { useCities } from '../composables/useCities'
 import FloatingPinCard from '../components/FloatingPinCard.vue'
+import MapPinWindowLayer from '../components/MapPinWindowLayer.vue'
 import PublicMapPanel from '../components/PublicMapPanel.vue'
 import type { MapPin } from '../types/publicMap'
 import { usePublicMapDetail } from '../composables/usePublicMapDetail'
@@ -51,27 +52,39 @@ const mapName = computed(() => detail.value?.name ?? '')
 const mapMissing = computed(() => mapId.value !== '' &&
   (detailNotFound.value || (detail.value !== null && detail.value.cityId !== cityId.value)))
 
-// 地图图钉与浮窗共用选中状态。
-const selectedPinId = ref('')
-const selectedPin = computed(() => pins.value.find(pin => pin.id === selectedPinId.value))
-const selectedPinNumber = computed(() => pins.value.findIndex(pin => pin.id === selectedPinId.value) + 1)
+const NEW_PIN_WINDOW = 'new-pin-draft'
+type PinWindow = { id: string; order: number; minimized: boolean; offset: number }
+// 每个地点保有自己的窗口。选中着色和快捷键跟随最前面的窗口。
+const pinWindows = ref<PinWindow[]>([])
+let nextWindowOrder = 0
+const windowsByOrder = computed(() => [...pinWindows.value].sort((a, b) => b.order - a.order))
+const activeWindow = computed(() => windowsByOrder.value.find(entry => !entry.minimized))
+const pinById = computed(() => new Map(pins.value.map((pin, index) => [pin.id, { pin, number: index + 1 }])))
+const selectedPinId = computed(() => {
+  const id = activeWindow.value?.id
+  return id && pinById.value.has(id) ? id : ''
+})
 const viewport = ref<InstanceType<typeof BasemapViewport> | null>(null)
-watch(() => detail.value?.id, () => { selectedPinId.value = '' })
-watch(pins, () => { if (!selectedPin.value) selectedPinId.value = '' })
+const windowLayer = ref<InstanceType<typeof MapPinWindowLayer> | null>(null)
+watch([mapId, cityId, () => user.value?.id], () => { pinWindows.value = [] }, { flush: 'sync' })
+watch([pinById, detailState], ([currentPins, state]) => {
+  if (state === 'ready') pinWindows.value = pinWindows.value.filter(entry => entry.id === NEW_PIN_WINDOW || currentPins.has(entry.id))
+  else if (state === 'error') pinWindows.value = []
+})
 
 // 编辑和详情共用浮窗，地图点选只在放置模式下写入草稿坐标。
 const pinEditing = usePinEditing({
   mapId: () => mapId.value,
-  onSaved: async (pin) => {
-    // 重新读取会暂时清空详情；等服务端结果恢复后再选中，避免保存后卡片消失。
+  onSaved: async (pin, kind) => {
+    // 同一张地图写入后刷新数据，原有浮窗和收起列表继续使用各自的状态。
     const savedMapId = mapId.value
-    await reloadDetail()
-    if (detail.value?.id === savedMapId && pins.value.some(item => item.id === pin.id)) selectPin(pin.id)
+    await reloadDetail({ keepData: true })
+    if (kind === 'create' && detail.value?.id === savedMapId && !pinWindows.value.some(entry => entry.id === pin.id)) selectPin(pin.id)
     void owned.refresh()
   },
   onDeleted: (pinId) => {
-    if (selectedPinId.value === pinId) selectedPinId.value = ''
-    void reloadDetail()
+    closePlace(pinId)
+    void reloadDetail({ keepData: true })
     void owned.refresh()
   },
 })
@@ -79,9 +92,36 @@ const editorTitle = computed(() => {
   if (!canEditPins.value || !detail.value || mapMissing.value || pinEditing.phase.value !== 'editing') return
   return pinEditing.target.value?.kind === 'edit' ? '编辑图钉' : '新增图钉'
 })
+const pinMenu = computed(() => detail.value && !mapMissing.value ? {
+  mapId: detail.value.id,
+  count: pins.value.length,
+  canAdd: canEditPins.value && pinEditing.phase.value === 'idle',
+  busy: pinEditing.busy.value,
+} : undefined)
+const editingWindowId = computed(() => {
+  if (!editorTitle.value) return ''
+  const target = pinEditing.target.value
+  return target?.kind === 'edit' ? target.pinId : NEW_PIN_WINDOW
+})
+watch(editingWindowId, (id, previous) => {
+  if (previous === NEW_PIN_WINDOW) pinWindows.value = pinWindows.value.filter(entry => entry.id !== previous)
+  if (id) raiseWindow(id)
+})
+const minimizedWindows = computed(() => windowsByOrder.value.flatMap(entry => {
+  if (!entry.minimized) return []
+  const title = pinById.value.get(entry.id)?.pin.name ?? (entry.id === NEW_PIN_WINDOW ? editorTitle.value : '')
+  return title ? [{ id: entry.id, title }] : []
+}))
 
-function editPin() {
-  if (canEditPins.value && selectedPin.value) pinEditing.startEditing(selectedPin.value)
+watch(pinEditing.notice, (notice, _previous, onCleanup) => {
+  if (!notice) return
+  const timeout = window.setTimeout(() => { pinEditing.notice.value = '' }, 3000)
+  onCleanup(() => window.clearTimeout(timeout))
+})
+
+function editPin(pinId: string) {
+  const pin = pinById.value.get(pinId)?.pin
+  if (canEditPins.value && pinEditing.phase.value === 'idle' && pin) pinEditing.startEditing(pin)
 }
 
 function startPinPlacement() {
@@ -91,10 +131,10 @@ function startPinPlacement() {
   viewport.value?.focusCanvas()
 }
 
-function cancelPinEditing() {
+async function cancelPinEditing() {
   if (pinEditing.busy.value) return
   pinEditing.cancel()
-  if (!selectedPin.value) viewport.value?.focusCanvas()
+  await focusActiveWindow()
 }
 
 // 丢失可见性或写权限时立即移除表单，忽略旧写请求的返回结果。
@@ -103,8 +143,8 @@ watch(mapMissing, (missing) => { if (missing) pinEditing.discard() })
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
-  if (pinEditing.phase.value !== 'idle') cancelPinEditing()
-  else if (selectedPin.value) closePlace()
+  if (pinEditing.phase.value === 'placing') cancelPinEditing()
+  else if (activeWindow.value) closeWindow(activeWindow.value.id)
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
@@ -154,15 +194,49 @@ function updatedMap(map: ManagedMap) {
   void reloadMaps()
 }
 
-function selectPin(pinId: string) {
-  if (pinEditing.phase.value !== 'idle') return
-  selectedPinId.value = pinId
-  if (pinId && narrowLayout.matches) void setSidebarCollapsed(true)
+function raiseWindow(id: string) {
+  const entry = pinWindows.value.find(item => item.id === id)
+  if (!entry) {
+    pinWindows.value.push({ id, order: ++nextWindowOrder, minimized: false, offset: (pinWindows.value.length % 5) * 24 })
+  } else if (activeWindow.value?.id !== id || entry.minimized) {
+    entry.minimized = false
+    entry.order = ++nextWindowOrder
+  }
 }
 
-function closePlace() {
-  selectedPinId.value = ''
-  viewport.value?.focusCanvas()
+async function selectPin(pinId: string) {
+  if (pinEditing.phase.value === 'placing' || !pinById.value.has(pinId)) return
+  if (narrowLayout.matches) void setSidebarCollapsed(true)
+  await restoreWindow(pinId)
+}
+
+async function restoreWindow(id: string) {
+  raiseWindow(id)
+  await nextTick()
+  windowLayer.value?.focusWindow(id)
+}
+
+async function minimizeWindow(entry: PinWindow) {
+  entry.minimized = true
+  entry.order = ++nextWindowOrder
+  await nextTick()
+  windowLayer.value?.focusMinimized(entry.id)
+}
+
+function closeWindow(id: string) {
+  if (editingWindowId.value === id) cancelPinEditing()
+  else closePlace(id)
+}
+
+function closePlace(id: string) {
+  pinWindows.value = pinWindows.value.filter(entry => entry.id !== id)
+  void focusActiveWindow()
+}
+
+async function focusActiveWindow() {
+  await nextTick()
+  if (activeWindow.value) windowLayer.value?.focusWindow(activeWindow.value.id)
+  else viewport.value?.focusCanvas()
 }
 
 </script>
@@ -230,31 +304,37 @@ function closePlace() {
       </button>
       <BasemapViewport ref="viewport" :key="city.id" :city="city" :pins="pins"
         :selected-pin-id="selectedPinId" :draft-pin="pinEditing.coordinates.value"
-        :placing="pinEditing.phase.value === 'placing'"
-        @select-pin="selectPin" @pick="pinEditing.placeAt" @move-draft="pinEditing.moveTo">
-        <template #pin-tools>
-          <div v-if="canEditPins && detail && !mapMissing && !editorTitle" class="map-pin-tools">
-            <button v-if="pinEditing.phase.value === 'placing'" type="button" class="button button--secondary"
-              @click="cancelPinEditing">取消放置</button>
-            <button v-else type="button" class="button button--secondary" :disabled="pinEditing.busy.value"
-              @click="startPinPlacement"><span aria-hidden="true">＋</span> 新增图钉</button>
-            <p v-if="pinEditing.notice.value" class="map-pin-notice" role="status">{{ pinEditing.notice.value }}</p>
-          </div>
+        :placing="pinEditing.phase.value === 'placing'" :pin-menu="pinMenu"
+        @select-pin="selectPin" @pick="pinEditing.placeAt" @move-draft="pinEditing.moveTo" @add-pin="startPinPlacement">
+        <template #cancel-placement>
+          <button type="button" class="text-link" @click="cancelPinEditing">取消放置</button>
         </template>
-        <FloatingPinCard v-if="mapId" :key="mapId"
-          :pin="pinEditing.phase.value === 'placing' ? undefined : selectedPin"
-          :number="pinEditing.target.value?.kind === 'create' ? 0 : selectedPinNumber"
-          :editable="canEditPins" :editor-title="editorTitle" :busy="pinEditing.busy.value"
-          @close="editorTitle ? cancelPinEditing() : closePlace()" @edit-pin="editPin">
-          <template #editor>
-            <PinEditingPanel v-if="editorTitle && pinEditing.coordinates.value"
-              v-model:name="pinEditing.fields.value.name" v-model:description="pinEditing.fields.value.description"
-              v-model:image-url="pinEditing.fields.value.imageUrl" v-model:confirming-delete="pinEditing.confirmingDelete.value"
-              :existing="pinEditing.target.value?.kind === 'edit'" :coordinates="pinEditing.coordinates.value"
-              :busy="pinEditing.busy.value" :error="pinEditing.error.value"
-              @cancel="cancelPinEditing" @save="pinEditing.save" @delete="pinEditing.remove" />
+        <div class="map-pin-notice" role="status">
+          <span v-if="pinEditing.notice.value">{{ pinEditing.notice.value }}</span>
+        </div>
+        <MapPinWindowLayer v-if="mapId" :key="mapId" ref="windowLayer" :minimized="minimizedWindows" @restore="restoreWindow">
+          <template #default="{ layout }">
+            <FloatingPinCard v-for="entry in pinWindows" :id="entry.id" :key="entry.id" :layout="layout"
+              :pin="pinById.get(entry.id)?.pin" :number="pinById.get(entry.id)?.number ?? 0"
+              :active="entry.id === activeWindow?.id" :stack-order="entry.order" :offset="entry.offset" :minimized="entry.minimized"
+              :editable="canEditPins && pinEditing.phase.value === 'idle'"
+              :editor-title="entry.id === editingWindowId ? editorTitle : undefined"
+              :busy="entry.id === editingWindowId && pinEditing.busy.value"
+              @close="closeWindow(entry.id)" @edit-pin="editPin(entry.id)"
+              @activate="raiseWindow(entry.id)" @minimize="minimizeWindow(entry)">
+              <template #editor>
+                <PinEditingPanel v-if="pinEditing.coordinates.value"
+                  v-model:name="pinEditing.fields.value.name" v-model:description="pinEditing.fields.value.description"
+                  v-model:confirming-delete="pinEditing.confirmingDelete.value"
+                  :existing="pinEditing.target.value?.kind === 'edit'" :coordinates="pinEditing.coordinates.value"
+                  :busy="pinEditing.busy.value" :error="pinEditing.error.value"
+                  :image-preview="pinEditing.imagePreview.value" :image-error="pinEditing.imageError.value"
+                  @choose-image="pinEditing.chooseImage" @clear-image="pinEditing.clearImage"
+                  @cancel="cancelPinEditing" @save="pinEditing.save" @delete="pinEditing.remove" />
+              </template>
+            </FloatingPinCard>
           </template>
-        </FloatingPinCard>
+        </MapPinWindowLayer>
       </BasemapViewport>
     </div>
   </div>

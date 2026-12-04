@@ -38,6 +38,9 @@ guidepins:
   avatar:
     # 上传文件属于运行数据；部署时配置持久化目录的绝对路径。
     root: ${GUIDEPINS_AVATAR_ROOT:./storage/avatars}
+  pin-images:
+    # 后端以地图权限控管读取，部署时配置独立的持久化目录。
+    root: ${GUIDEPINS_PIN_IMAGE_ROOT:./storage/pin-images}
   auth:
     # 正式环境必须保持 true；本地 HTTP 调试在 .env 中显式设置 false。
     cookie-secure: ${GUIDEPINS_COOKIE_SECURE:true}

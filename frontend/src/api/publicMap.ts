@@ -34,6 +34,12 @@ export function isMapPin(value: unknown): value is MapPin {
     longitude >= -180 && longitude <= 180 && latitude >= -90 && latitude <= 90
 }
 
+/** 配图来自同源图钉图片接口，兼容早期保存过的 HTTPS 外链。 */
+export function pinImageSource(url?: string | null) {
+  if (!url) return ''
+  return /^https:\/\//i.test(url) || /^\/api\/maps\/[a-f0-9-]+\/pins\/[a-f0-9-]+\/image(?:\?v=[a-f0-9-]+\.png)?$/i.test(url) ? url : ''
+}
+
 function isPublicMapDetail(value: unknown): value is PublicMapDetail {
   if (!isRecord(value)) return false
   const { pins } = value

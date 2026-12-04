@@ -1,17 +1,23 @@
 package com.guidepins.publicmap.service;
 
 import com.guidepins.auth.domain.AccountIdentity;
+import com.guidepins.common.RasterImage;
 import com.guidepins.exception.ApiException;
 import com.guidepins.exception.ResourceNotFoundException;
 import com.guidepins.publicmap.domain.ManagedMap;
 import com.guidepins.publicmap.domain.MapPin;
 import com.guidepins.publicmap.mapper.PublicMapDataMapper;
+import com.guidepins.publicmap.mapper.PinImageFiles;
 import java.net.URI;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 图钉编辑业务：校验客户端字段，把写入结果翻译成 403 或 404。
@@ -24,16 +30,19 @@ public class PinEditingService {
 
     @Autowired
     private PublicMapDataMapper maps;
+    @Autowired
+    private PinImageFiles files;
 
     /** 落钉：图钉归属由路径中的地图决定，客户端不能指定所属地图。 */
     @Transactional
     public MapPin create(UUID mapId, String name, String description, Double longitude, Double latitude,
-                         String imageUrl, AccountIdentity user) {
+                         String imageUrl, boolean removeImage, MultipartFile file, AccountIdentity user) {
         requireUser(user);
         String pinName = requireName(name);
         String pinDescription = normalizeDescription(description);
         requireCoordinates(longitude, latitude);
-        return maps.insertPin(mapId, user.id(), pinName, pinDescription, longitude, latitude, normalizeImageUrl(imageUrl))
+        ImageChange image = prepareImage(imageUrl, removeImage, file, null);
+        return maps.insertPin(mapId, user.id(), pinName, pinDescription, longitude, latitude, image.url(), image.path())
                 .orElseGet(() -> {
                     // 地图不可见时返回 404；可见但无写权限时返回 403，与地图改名保持一致。
                     readable(mapId, user.id());
@@ -41,36 +50,78 @@ public class PinEditingService {
                 });
     }
 
-    /** 修改图钉：字段整体替换，说明为空表示清空说明。 */
+    /** 修改图钉时锁住旧图片引用。取消或失败不动旧文件。 */
     @Transactional
     public MapPin update(UUID mapId, UUID pinId, String name, String description, Double longitude, Double latitude,
-                         String imageUrl, AccountIdentity user) {
+                         String imageUrl, boolean removeImage, MultipartFile file, AccountIdentity user) {
         requireUser(user);
         String pinName = requireName(name);
         String pinDescription = normalizeDescription(description);
         requireCoordinates(longitude, latitude);
-        return maps.updatePin(mapId, pinId, user.id(), pinName, pinDescription, longitude, latitude, normalizeImageUrl(imageUrl))
-                .orElseGet(() -> {
-                    // 先确认地图对当前用户可见，再区分“图钉不存在”和“有权限看但没权限改”。
-                    readable(mapId, user.id());
-                    if (maps.findPin(mapId, pinId, user.id()).isEmpty()) {
-                        throw new ResourceNotFoundException("Pin not found");
-                    }
-                    throw new ApiException(HttpStatus.FORBIDDEN, "没有修改该图钉的权限");
-                });
+        var previous = maps.lockPinForWrite(mapId, pinId, user.id())
+                .orElseThrow(() -> pinWriteDenied(mapId, pinId, user.id()));
+        ImageChange image = prepareImage(imageUrl, removeImage, file, previous.path());
+        return maps.updatePin(mapId, pinId, user.id(), pinName, pinDescription, longitude, latitude, image.url(), image.path())
+                .orElseThrow(() -> pinWriteDenied(mapId, pinId, user.id()));
     }
 
     /** 删钉：删除后由数据层推进所属地图的更新时间。 */
     @Transactional
     public void delete(UUID mapId, UUID pinId, AccountIdentity user) {
         requireUser(user);
+        var previous = maps.lockPinForWrite(mapId, pinId, user.id())
+                .orElseThrow(() -> pinWriteDenied(mapId, pinId, user.id()));
         if (!maps.deletePin(mapId, pinId, user.id())) {
-            readable(mapId, user.id());
-            if (maps.findPin(mapId, pinId, user.id()).isEmpty()) {
-                throw new ResourceNotFoundException("Pin not found");
-            }
-            throw new ApiException(HttpStatus.FORBIDDEN, "没有修改该图钉的权限");
+            throw pinWriteDenied(mapId, pinId, user.id());
         }
+        cleanAfterCompletion(previous.path(), null);
+    }
+
+    public Resource readImage(UUID mapId, UUID pinId, AccountIdentity viewer) {
+        UUID viewerId = viewer == null ? null : viewer.id();
+        return files.read(maps.findPinImage(mapId, pinId, viewerId)
+                .orElseThrow(() -> new ResourceNotFoundException("图钉图片不存在")));
+    }
+
+    private ApiException pinWriteDenied(UUID mapId, UUID pinId, UUID actorId) {
+        readable(mapId, actorId);
+        if (maps.findPin(mapId, pinId, actorId).isEmpty()) throw new ResourceNotFoundException("Pin not found");
+        return new ApiException(HttpStatus.FORBIDDEN, "没有修改该图钉的权限");
+    }
+
+    private record ImageChange(String url, String path) {}
+
+    private ImageChange prepareImage(String imageUrl, boolean removeImage, MultipartFile file, String previousPath) {
+        if ((removeImage && imageUrl != null) || (file != null && (removeImage || imageUrl != null))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "请在上传与移除图片中选择一种操作");
+        }
+        if (file != null) {
+            var decoded = RasterImage.decode(file, "图钉图片不能超过 5MB");
+            try {
+                String path = files.save(decoded);
+                cleanAfterCompletion(previousPath, path);
+                return new ImageChange("", path);
+            } finally {
+                decoded.flush();
+            }
+        }
+        if (removeImage || imageUrl != null) {
+            String normalizedUrl = removeImage ? "" : normalizeImageUrl(imageUrl);
+            cleanAfterCompletion(previousPath, null);
+            return new ImageChange(normalizedUrl, "");
+        }
+        return new ImageChange(null, null);
+    }
+
+    /** 数据库提交后清旧图，回滚后清本次上传。 */
+    private void cleanAfterCompletion(String oldPath, String newPath) {
+        if (oldPath == null && newPath == null) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status == STATUS_COMMITTED) files.delete(oldPath);
+                else if (status == STATUS_ROLLED_BACK) files.delete(newPath);
+            }
+        });
     }
 
     private void requireUser(AccountIdentity user) {
@@ -104,11 +155,8 @@ public class PinEditingService {
         return value;
     }
 
-    /** 后端只校验并保存链接，图片由在线卡片按需加载。 */
+    /** 保留旧 JSON 调用方的外链写入契约。 */
     private String normalizeImageUrl(String imageUrl) {
-        if (imageUrl == null) {
-            return null;
-        }
         String value = imageUrl.strip();
         if (value.isEmpty()) {
             return "";
