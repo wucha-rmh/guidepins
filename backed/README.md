@@ -61,3 +61,17 @@ mvn verify
 地图默认私人，公开地图可供访客读取，私人地图仅所有者可读；管理员可修改他人公开地图名称，不能访问他人私人地图或替他人切换公开状态。注册固定普通用户，可上传自己的头像；暂不验证邮箱／手机号所有权，不提供找回密码或其他账号管理页面。
 
 阶段二已提供注册登录、会话与私人地图管理；阶段三提供图钉的新增、改位置、改名与删除。写权限条件内联在 SQL 中，内容真变化时才推进地图更新时间。南京支持单文件离线下载，构建后端前需先在前端执行 `npm run build` 或 `npm run build:offline` 生成查看器模板。真实业务库的字段迁移、运行账号授权及联调须按接入说明完成。
+
+## Docker 部署
+[Compose 配置](../compose.yaml)运行 Vue/Nginx、Java 和 Python Agent，连接 `postgis-guidepins_default` 上已有的 PostgreSQL。把[部署变量模板](../deploy/compose.env.example)复制到服务器的 `/etc/guidepins/compose.env`，填写密钥和数据库密码。`GUIDEPINS_BASEMAP_DIR` 指向实际底图目录，目录内按「行政区代码-市名」组织 PMTiles 和市界文件，并让容器用户可读。用户上传图片存放在 `guidepins-app_uploads` 数据卷。
+
+在服务器的项目 Git 工作区运行以下命令。构建阶段会把 Vue 生成的离线查看器打包进 Java JAR。
+
+```sh
+git pull --ff-only
+docker compose --env-file /etc/guidepins/compose.env config --quiet
+docker compose --env-file /etc/guidepins/compose.env up -d --build --wait
+curl --fail http://127.0.0.1:18080/api/cities
+```
+
+前端容器默认只绑定宿主机的 `127.0.0.1:18080`，预览可通过 SSH 隧道访问。原站的 `8088` 入口验证完成后，再启用 [宿主机 Nginx 示例](../deploy/nginx-host.conf.example) 切换 `80`。公网登录使用 HTTPS，并保持 `GUIDEPINS_COOKIE_SECURE=true`。
