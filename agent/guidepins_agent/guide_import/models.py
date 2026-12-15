@@ -15,6 +15,7 @@ ResultKind = Literal["matches", "empty", "error"]
 SearchStatus = Literal["found", "empty", "error", "not_searched", "budget_exhausted"]
 MAX_GUIDE_TEXT = 20000
 MAX_PLACES = 5
+MAX_QUERIES_PER_PLACE = 2
 MAX_PREVIEW_CANDIDATES = 5
 
 
@@ -22,20 +23,34 @@ def normalize_guide_text(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()[:MAX_GUIDE_TEXT]
 
 
+# 接口字段序列化为 camelCase，Python 代码使用 snake_case。
 class ApiModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
 
 class AnalyzeRequest(ApiModel):
     task_id: UUID
-    guide_url: HttpUrl
+    guide_url: HttpUrl | None = None
     city_adcode: Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{3}00$")]
     poi_budget: int = Field(default=30, strict=True, ge=1, le=30)
+    # 调用方可直接提供正文，供链接读取受限时分析。
     guide_text: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_GUIDE_TEXT)
     ] | None = None
 
+    @model_validator(mode="after")
+    def require_source(self) -> "AnalyzeRequest":
+        if self.guide_url is None and self.guide_text is None:
+            raise ValueError("请提供攻略链接或正文")
+        if self.guide_url is not None and (
+            self.guide_url.scheme != "https" or self.guide_url.username is not None
+            or self.guide_url.password is not None
+        ):
+            raise ValueError("请提供有效的 HTTPS 攻略链接")
+        return self
 
+
+# 模型只提交匹配判断和候选引用，预览候选由实际查询结果回填。
 class PlaceDecision(BaseModel):
     name: PlaceName
     evidence: Evidence
@@ -65,12 +80,14 @@ class GuideDecisions(BaseModel):
     places: list[PlaceDecision] = Field(max_length=MAX_PLACES)
 
 
+# 攻略导入对外返回统一的 WGS84 坐标。
 class Coordinates(ApiModel):
     longitude: float = Field(ge=-180, le=180)
     latitude: float = Field(ge=-90, le=90)
 
 
 class Candidate(ApiModel):
+    # ref 用于本次任务内引用，poi_id 用于识别高德的同一个地点。
     ref: str
     poi_id: str
     name: str
@@ -80,6 +97,7 @@ class Candidate(ApiModel):
     coordinates: Coordinates | None
 
 
+# 每次外部查询尝试在预览中对应一条简要记录。
 class SearchTrace(ApiModel):
     request_no: int
     place: str
@@ -93,6 +111,7 @@ class PlacePreview(ApiModel):
     name: str
     evidence: str
     description: str | None
+    # 匹配状态来自模型判断，查询状态来自工具执行记录。
     status: Literal["matched", "needs_confirmation", "unresolved"]
     search_status: SearchStatus
     candidates: list[Candidate]
@@ -107,6 +126,7 @@ class AnalyzeResponse(ApiModel):
     poi_queries_used: int
     poi_budget_remaining: int
     queries: list[SearchTrace]
+    warning: str | None = Field(default=None, max_length=200)
 
 
 class AnalysisError(Exception):

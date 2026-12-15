@@ -22,6 +22,7 @@ class AmapPoiClient:
     async def search(
         self, *, city: str, keywords: str, request_no: int, record: RecordPoiSearch,
     ) -> PoiSearchResult:
+        # 这份参数可直接入库，密钥只在发送 HTTP 请求时附加。
         params = {
             "keywords": keywords,
             "region": city,
@@ -40,6 +41,7 @@ class AmapPoiClient:
                     ) as response:
                         result.http_status = response.status_code
                         await response.aread()
+                        # 上游响应若回显密钥，解析与留存前统一脱敏。
                         result.body = response.text.replace(self.key, "[REDACTED]")
                 parse_response(result, request_no)
             except (TimeoutError, httpx.TimeoutException):

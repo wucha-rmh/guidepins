@@ -30,6 +30,7 @@ class PostgresPoiHistory:
                 options="-c statement_timeout=5000",
             )
             async with connection:
+                # 会话锁覆盖整个分析任务，连接关闭时自动释放。
                 cursor = await connection.execute(
                     "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
                     (str(task_id),),
@@ -37,6 +38,7 @@ class PostgresPoiHistory:
                 locked, = await cursor.fetchone()
                 if not locked:
                     raise AnalysisError("TASK_IN_PROGRESS", "此分析任务正在运行", 409)
+                # 已有请求记录的任务需要使用新 ID 重试，避免重复执行。
                 cursor = await connection.execute(
                     """SELECT EXISTS (
                            SELECT 1 FROM public.amap_poi_response WHERE task_id = %s

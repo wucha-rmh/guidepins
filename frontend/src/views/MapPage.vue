@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../composables/useAuth'
 import MyMapsPanel from '../components/MyMapsPanel.vue'
@@ -8,6 +8,7 @@ import { useOwnedMaps } from '../composables/useOwnedMaps'
 import type { ManagedMap } from '../types/mapManagement'
 import '../styles/components/MapManagement.css'
 import PinEditingPanel from '../components/PinEditingPanel.vue'
+import { normalizeCoordinates } from '../api/pinEditing'
 import { usePinEditing } from '../composables/usePinEditing'
 import '../styles/components/PinEditingPanel.css'
 import '../styles/components/MapDetailPanel.css'
@@ -21,6 +22,11 @@ import { usePublicMapDetail } from '../composables/usePublicMapDetail'
 import { usePublicMaps } from '../composables/usePublicMaps'
 import StatePanel from '../components/StatePanel.vue'
 import OfflineDownloadPanel from '../components/OfflineDownloadPanel.vue'
+import GuideImportPanel from '../features/guideImport/GuideImportPanel.vue'
+import { useGuideImport } from '../features/guideImport/useGuideImport'
+import { isActiveGuideImport, type GuideCandidate, type GuideCoordinates, type GuideImportConfirmationInput,
+  type GuidePinDraft } from '../features/guideImport/types'
+import type { GuidePreviewPoint } from '../lib/basemap/guidePreviewLayer'
 
 const route = useRoute()
 const router = useRouter()
@@ -53,20 +59,139 @@ const mapMissing = computed(() => mapId.value !== '' &&
   (detailNotFound.value || (detail.value !== null && detail.value.cityId !== cityId.value)))
 
 const NEW_PIN_WINDOW = 'new-pin-draft'
+const GUIDE_WINDOW = 'guide-import'
 type PinWindow = { id: string; order: number; minimized: boolean; offset: number }
 // 每个地点保有自己的窗口。选中着色和快捷键跟随最前面的窗口。
 const pinWindows = ref<PinWindow[]>([])
 let nextWindowOrder = 0
 const windowsByOrder = computed(() => [...pinWindows.value].sort((a, b) => b.order - a.order))
-const activeWindow = computed(() => windowsByOrder.value.find(entry => !entry.minimized))
+const topPinWindow = computed(() => windowsByOrder.value.find(entry => !entry.minimized))
 const pinById = computed(() => new Map(pins.value.map((pin, index) => [pin.id, { pin, number: index + 1 }])))
-const selectedPinId = computed(() => {
-  const id = activeWindow.value?.id
-  return id && pinById.value.has(id) ? id : ''
-})
 const viewport = ref<InstanceType<typeof BasemapViewport> | null>(null)
 const windowLayer = ref<InstanceType<typeof MapPinWindowLayer> | null>(null)
-watch([mapId, cityId, () => user.value?.id], () => { pinWindows.value = [] }, { flush: 'sync' })
+const canImportGuide = computed(() => authState.value === 'ready' && !!user.value &&
+  (mapId.value ? canEditPins.value && detail.value?.id === mapId.value && !mapMissing.value : !!city.value))
+const guideImport = useGuideImport(() => ({
+  mapId: mapId.value || null, cityId: cityId.value, cityName: city.value?.name ?? '',
+  name: mapId.value ? mapName.value : `${city.value?.name ?? ''} · 攻略创建地图`,
+}),
+  () => canImportGuide.value)
+const guideEntry = guideImport.entry
+const guideTitle = computed(() => {
+  if (!mapId.value) return '从攻略创建地图'
+  if (guideEntry.value?.saved) return '攻略导入'
+  return guideImport.task.value?.status === 'completed' ? '攻略预览' : '攻略分析'
+})
+const guideWindowOrder = ref(0)
+const guideDraftMinimized = ref(false)
+// 浮窗在区域变化时可能重建，当前地图的表单草稿由页面持有。
+const guideDraft = reactive({ url: '', text: '', showText: false, editing: false })
+const activeWindowId = computed(() => guideImport.open.value && guideWindowOrder.value > (topPinWindow.value?.order ?? 0)
+  ? GUIDE_WINDOW : topPinWindow.value?.id ?? '')
+const selectedPinId = computed(() => pinById.value.has(activeWindowId.value) ? activeWindowId.value : '')
+const focusedGuidePlace = ref('')
+const guidePickingPlace = ref('')
+watch(() => guideImport.task.value?.importId, () => {
+  focusedGuidePlace.value = ''
+  guidePickingPlace.value = ''
+}, { flush: 'sync' })
+const guidePreviewPoints = computed<GuidePreviewPoint[]>(() => {
+  const entry = guideEntry.value
+  if (!guideImport.open.value || guideDraft.editing || entry?.task?.status !== 'completed' || entry.saved) return []
+  return entry.drafts.flatMap(draft => {
+    const ref = draft.place.name
+    return draft.location ? [{ ...draft.location.coordinates, ref, focused: ref === focusedGuidePlace.value }] : []
+  })
+})
+
+function chooseGuideCandidate(draft: GuidePinDraft, candidate: GuideCandidate, panel?: DOMRect) {
+  if (!guideImport.open.value || guideEntry.value?.confirming || !candidate.coordinates) return
+  guidePickingPlace.value = ''
+  draft.location = { candidateRef: candidate.ref, coordinates: candidate.coordinates }
+  draft.selected = true
+  focusedGuidePlace.value = draft.place.name
+  viewport.value?.focusGuidePoint(candidate.coordinates, panel)
+}
+
+function startGuidePicking(draft: GuidePinDraft) {
+  if (!guideImport.open.value || guideEntry.value?.confirming || pinEditing.phase.value !== 'idle') return
+  if (guidePickingPlace.value === draft.place.name) {
+    cancelGuidePicking()
+    return
+  }
+  guidePickingPlace.value = draft.place.name
+  viewport.value?.focusCanvas()
+}
+
+function cancelGuidePicking() {
+  guidePickingPlace.value = ''
+  void focusActiveWindow()
+}
+
+function pickMapPoint(point: GuideCoordinates) {
+  if (!guidePickingPlace.value) {
+    pinEditing.placeAt(point)
+    return
+  }
+  const draft = guideEntry.value?.drafts.find(item => item.place.name === guidePickingPlace.value)
+  if (guideImport.open.value && draft) {
+    draft.location = { coordinates: normalizeCoordinates(point) }
+    draft.selected = true
+    focusedGuidePlace.value = draft.place.name
+  }
+  cancelGuidePicking()
+}
+
+async function saveGuidePins(input: GuideImportConfirmationInput) {
+  const targetMapId = mapId.value
+  const targetCityId = cityId.value
+  const targetUserId = user.value?.id
+  const saved = await guideImport.confirm(input)
+  if (!saved || mapId.value !== targetMapId || cityId.value !== targetCityId || user.value?.id !== targetUserId) return
+  if (saved.map) {
+    await createdMap(saved.map)
+    return
+  }
+  if (detail.value?.id === targetMapId) {
+    // 保存响应已确认提交，先应用新图钉，再重新读取地图的完整数据。
+    const merged = new Map(detail.value.pins.map(pin => [pin.id, pin]))
+    for (const pin of saved.pins) merged.set(pin.id, pin)
+    detail.value = { ...detail.value, pins: [...merged.values()] }
+  }
+  void reloadDetail({ keepData: true })
+  void owned.refresh()
+}
+
+function raiseGuideWindow() {
+  if (!guideWindowOrder.value || activeWindowId.value !== GUIDE_WINDOW) guideWindowOrder.value = ++nextWindowOrder
+}
+
+function hideGuideWindow() {
+  // 已提交的任务沿用全局任务条，未提交的表单收进地图浮窗列表。
+  guideDraftMinimized.value = !guideEntry.value
+  guideImport.close()
+}
+
+async function minimizeGuideWindow() {
+  hideGuideWindow()
+  await nextTick()
+  if (guideDraftMinimized.value) windowLayer.value?.focusMinimized(GUIDE_WINDOW)
+  else void focusActiveWindow()
+}
+
+function closeGuideImport() {
+  guideDraftMinimized.value = false
+  guideWindowOrder.value = 0
+  guideImport.close()
+  void focusActiveWindow()
+}
+
+watch([mapId, cityId, () => user.value?.id], () => {
+  pinWindows.value = []
+  guideWindowOrder.value = 0
+  guideDraftMinimized.value = false
+  Object.assign(guideDraft, { url: '', text: '', showText: false, editing: false })
+}, { flush: 'sync' })
 watch([pinById, detailState], ([currentPins, state]) => {
   if (state === 'ready') pinWindows.value = pinWindows.value.filter(entry => entry.id === NEW_PIN_WINDOW || currentPins.has(entry.id))
   else if (state === 'error') pinWindows.value = []
@@ -95,7 +220,8 @@ const editorTitle = computed(() => {
 const pinMenu = computed(() => detail.value && !mapMissing.value ? {
   mapId: detail.value.id,
   count: pins.value.length,
-  canAdd: canEditPins.value && pinEditing.phase.value === 'idle',
+  canAdd: canEditPins.value && pinEditing.phase.value === 'idle' && !guideImport.open.value,
+  canImport: canImportGuide.value && pinEditing.phase.value === 'idle' && !guideImport.open.value,
   busy: pinEditing.busy.value,
 } : undefined)
 const editingWindowId = computed(() => {
@@ -107,11 +233,15 @@ watch(editingWindowId, (id, previous) => {
   if (previous === NEW_PIN_WINDOW) pinWindows.value = pinWindows.value.filter(entry => entry.id !== previous)
   if (id) raiseWindow(id)
 })
-const minimizedWindows = computed(() => windowsByOrder.value.flatMap(entry => {
-  if (!entry.minimized) return []
-  const title = pinById.value.get(entry.id)?.pin.name ?? (entry.id === NEW_PIN_WINDOW ? editorTitle.value : '')
-  return title ? [{ id: entry.id, title }] : []
-}))
+const minimizedWindows = computed(() => {
+  const windows = windowsByOrder.value.flatMap(entry => {
+    if (!entry.minimized) return []
+    const title = pinById.value.get(entry.id)?.pin.name ?? (entry.id === NEW_PIN_WINDOW ? editorTitle.value : '')
+    return title ? [{ id: entry.id, title }] : []
+  })
+  if (guideDraftMinimized.value && canImportGuide.value) windows.unshift({ id: GUIDE_WINDOW, title: guideTitle.value })
+  return windows
+})
 
 watch(pinEditing.notice, (notice, _previous, onCleanup) => {
   if (!notice) return
@@ -140,11 +270,15 @@ async function cancelPinEditing() {
 // 丢失可见性或写权限时立即移除表单，忽略旧写请求的返回结果。
 watch(canEditPins, (allowed) => { if (!allowed) pinEditing.discard() })
 watch(mapMissing, (missing) => { if (missing) pinEditing.discard() })
+watch(pinEditing.phase, (phase) => {
+  if (phase !== 'idle' && guideImport.open.value) hideGuideWindow()
+}, { flush: 'sync' })
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
-  if (pinEditing.phase.value === 'placing') cancelPinEditing()
-  else if (activeWindow.value) closeWindow(activeWindow.value.id)
+  if (guidePickingPlace.value) cancelGuidePicking()
+  else if (pinEditing.phase.value === 'placing') cancelPinEditing()
+  else if (activeWindowId.value) closeWindow(activeWindowId.value)
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
@@ -170,6 +304,16 @@ async function setSidebarCollapsed(collapsed: boolean) {
 }
 watch(cityId, () => { sidebarScrollTop = 0; sidebarCollapsed.value = false })
 watch(mine, (value) => { if (value) void setSidebarCollapsed(false) })
+watch(guideImport.open, (open) => {
+  if (!open) {
+    guidePickingPlace.value = ''
+    return
+  }
+  guideDraftMinimized.value = false
+  raiseGuideWindow()
+  if (narrowLayout.matches) void setSidebarCollapsed(true)
+  void focusActiveWindow()
+}, { immediate: true, flush: 'sync' })
 
 function selectTab(tab: 'public' | 'mine') {
   void router.replace({ path: route.path, query: tab === 'mine' ? { tab: 'mine' } : {} })
@@ -195,22 +339,27 @@ function updatedMap(map: ManagedMap) {
 }
 
 function raiseWindow(id: string) {
+  if (guideImport.open.value && narrowLayout.matches) hideGuideWindow()
   const entry = pinWindows.value.find(item => item.id === id)
   if (!entry) {
     pinWindows.value.push({ id, order: ++nextWindowOrder, minimized: false, offset: (pinWindows.value.length % 5) * 24 })
-  } else if (activeWindow.value?.id !== id || entry.minimized) {
+  } else if (activeWindowId.value !== id || entry.minimized) {
     entry.minimized = false
     entry.order = ++nextWindowOrder
   }
 }
 
 async function selectPin(pinId: string) {
-  if (pinEditing.phase.value === 'placing' || !pinById.value.has(pinId)) return
+  if (guidePickingPlace.value || pinEditing.phase.value === 'placing' || !pinById.value.has(pinId)) return
   if (narrowLayout.matches) void setSidebarCollapsed(true)
   await restoreWindow(pinId)
 }
 
 async function restoreWindow(id: string) {
+  if (id === GUIDE_WINDOW) {
+    if (pinEditing.phase.value === 'idle') guideImport.show()
+    return
+  }
   raiseWindow(id)
   await nextTick()
   windowLayer.value?.focusWindow(id)
@@ -224,7 +373,8 @@ async function minimizeWindow(entry: PinWindow) {
 }
 
 function closeWindow(id: string) {
-  if (editingWindowId.value === id) cancelPinEditing()
+  if (id === GUIDE_WINDOW) closeGuideImport()
+  else if (editingWindowId.value === id) cancelPinEditing()
   else closePlace(id)
 }
 
@@ -235,7 +385,7 @@ function closePlace(id: string) {
 
 async function focusActiveWindow() {
   await nextTick()
-  if (activeWindow.value) windowLayer.value?.focusWindow(activeWindow.value.id)
+  if (activeWindowId.value) windowLayer.value?.focusWindow(activeWindowId.value)
   else viewport.value?.focusCanvas()
 }
 
@@ -281,7 +431,7 @@ async function focusActiveWindow() {
           <RouterLink class="button button--primary" :to="loginRoute">去登录</RouterLink>
         </StatePanel>
         <MyMapsPanel v-else :key="`${cityId}:${user.id}`" :city-id="cityId" :maps="owned.maps.value" :state="owned.state.value" :error="owned.error.value"
-          :selected-map-id="mapId" @retry="owned.reload" @created="createdMap" />
+          :selected-map-id="mapId" @retry="owned.reload" @created="createdMap" @create-from-guide="guideImport.show" />
         <StatePanel v-if="mapId && authState === 'loading'" kind="loading" title="正在确认地图访问权限" description="登录状态恢复后自动读取地图。" />
         <StatePanel v-else-if="mapId && authState === 'error'" kind="error" title="无法确认地图访问权限" :description="authError" @retry="restore" />
         <StatePanel v-else-if="mapMissing" kind="empty" title="找不到这张地图" description="地图可能不存在、不可访问，或不属于当前城市。">
@@ -304,19 +454,40 @@ async function focusActiveWindow() {
       </button>
       <BasemapViewport ref="viewport" :key="city.id" :city="city" :pins="pins"
         :selected-pin-id="selectedPinId" :draft-pin="pinEditing.coordinates.value"
-        :placing="pinEditing.phase.value === 'placing'" :pin-menu="pinMenu"
-        @select-pin="selectPin" @pick="pinEditing.placeAt" @move-draft="pinEditing.moveTo" @add-pin="startPinPlacement">
+        :placing="!!guidePickingPlace || pinEditing.phase.value === 'placing'" :pin-menu="pinMenu" :guide-preview="guidePreviewPoints"
+        :placing-label="guidePickingPlace ? `点击地图空白处为「${guidePickingPlace}」选点` : undefined"
+        @select-pin="selectPin" @pick="pickMapPoint" @move-draft="pinEditing.moveTo"
+        @add-pin="startPinPlacement" @import-guide="guideImport.show">
         <template #cancel-placement>
-          <button type="button" class="text-link" @click="cancelPinEditing">取消放置</button>
+          <button v-if="guidePickingPlace" type="button" class="text-link" @click="cancelGuidePicking">取消选点</button>
+          <button v-else type="button" class="text-link" @click="cancelPinEditing">取消放置</button>
         </template>
         <div class="map-pin-notice" role="status">
           <span v-if="pinEditing.notice.value">{{ pinEditing.notice.value }}</span>
         </div>
-        <MapPinWindowLayer v-if="mapId" :key="mapId" ref="windowLayer" :minimized="minimizedWindows" @restore="restoreWindow">
+        <MapPinWindowLayer v-if="mapId || canImportGuide" :key="mapId || `city:${cityId}`" ref="windowLayer"
+          :minimized="minimizedWindows" @restore="restoreWindow">
           <template #default="{ layout }">
+            <FloatingPinCard v-if="canImportGuide && guideWindowOrder" :id="GUIDE_WINDOW" :title="guideTitle" :layout="layout"
+              :active="activeWindowId === GUIDE_WINDOW" :stack-order="guideWindowOrder" :offset="16"
+              :minimized="!guideImport.open.value" @close="closeGuideImport" @activate="raiseGuideWindow" @minimize="minimizeGuideWindow">
+              <template #default="{ getBounds }">
+                <GuideImportPanel v-model:guide-url="guideDraft.url" v-model:guide-text="guideDraft.text"
+                  v-model:show-text="guideDraft.showText" v-model:editing="guideDraft.editing"
+                  :task="guideEntry?.task" :busy="guideEntry?.busy ?? false" :stopping="guideEntry?.stopping ?? false"
+                  :drafts="guideEntry?.drafts ?? []" :pins="pins" :picking-place="guidePickingPlace"
+                  :map-draft="guideEntry?.mapDraft" :city-task="!mapId" :created-map="guideEntry?.saved?.map"
+                  :saving="guideEntry?.confirming ?? false" :saved-count="guideEntry?.saved?.pins.length ?? 0"
+                  :error="guideEntry?.stopError || guideEntry?.error || ''" :confirm-error="guideEntry?.confirmError ?? ''"
+                  :can-resume="!!guideEntry?.error && !guideEntry.busy && isActiveGuideImport(guideEntry.task)"
+                  @submit="guideImport.submit" @resume="guideImport.resume" @stop="guideImport.stop"
+                  @candidate="(draft, candidate) => chooseGuideCandidate(draft, candidate, getBounds())"
+                  @pick="startGuidePicking" @confirm="saveGuidePins" />
+              </template>
+            </FloatingPinCard>
             <FloatingPinCard v-for="entry in pinWindows" :id="entry.id" :key="entry.id" :layout="layout"
               :pin="pinById.get(entry.id)?.pin" :number="pinById.get(entry.id)?.number ?? 0"
-              :active="entry.id === activeWindow?.id" :stack-order="entry.order" :offset="entry.offset" :minimized="entry.minimized"
+              :active="entry.id === activeWindowId" :stack-order="entry.order" :offset="entry.offset" :minimized="entry.minimized"
               :editable="canEditPins && pinEditing.phase.value === 'idle'"
               :editor-title="entry.id === editingWindowId ? editorTitle : undefined"
               :busy="entry.id === editingWindowId && pinEditing.busy.value"

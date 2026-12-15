@@ -35,6 +35,11 @@ mybatis-plus:
       # BaseMapper 不自动生成 UUID；当前写接口在 XML 中省略主键并使用 RETURNING 回填。
       id-type: input
 guidepins:
+  guide-import:
+    agent-url: ${GUIDEPINS_AGENT_URL:http://127.0.0.1:8123}
+    # 比 Python 默认 90 秒略长，给服务返回超时原因留出余量。
+    agent-timeout-seconds: ${GUIDEPINS_AGENT_HTTP_TIMEOUT_SECONDS:95}
+    poi-budget: ${GUIDEPINS_AGENT_POI_BUDGET:30}
   avatar:
     # 上传文件属于运行数据；部署时配置持久化目录的绝对路径。
     root: ${GUIDEPINS_AVATAR_ROOT:./storage/avatars}

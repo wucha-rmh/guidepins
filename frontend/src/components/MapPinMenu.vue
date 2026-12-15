@@ -2,8 +2,8 @@
 import { onMounted, onScopeDispose, ref } from 'vue'
 import '../styles/components/MapPinMenu.css'
 
-defineProps<{ count?: number; canAdd?: boolean; busy?: boolean }>()
-const emit = defineEmits<{ add: []; fit: [view: 'urban' | 'city'] }>()
+defineProps<{ count?: number; canAdd?: boolean; canImport?: boolean; busy?: boolean }>()
+const emit = defineEmits<{ add: []; importGuide: []; fit: [view: 'urban' | 'city'] }>()
 const open = ref(false)
 const menu = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -39,6 +39,11 @@ function add() {
   emit('add')
 }
 
+function importGuide() {
+  open.value = false
+  emit('importGuide')
+}
+
 onMounted(() => document.addEventListener('pointerdown', outside))
 onScopeDispose(() => document.removeEventListener('pointerdown', outside))
 </script>
@@ -59,6 +64,9 @@ onScopeDispose(() => document.removeEventListener('pointerdown', outside))
         <p class="map-pin-count">{{ count }} 处地点</p>
         <button v-if="canAdd" type="button" class="button button--secondary map-pin-menu-item" :disabled="busy" @click="add">
           <span aria-hidden="true">＋</span> 新增图钉
+        </button>
+        <button v-if="canImport" type="button" class="button button--secondary map-pin-menu-item" @click="importGuide">
+          从攻略导入
         </button>
       </div>
     </div>

@@ -72,6 +72,17 @@ public class PublicMapService {
         });
     }
 
+    /** 预览等操作复用所有者与公开地图管理员的编辑权限。 */
+    @Transactional(readOnly = true)
+    public ManagedMap requireEditor(UUID id, AccountIdentity user) {
+        requireUser(user);
+        var map = readable(id, user.id());
+        if (map.ownerId().equals(user.id()) || ("admin".equals(user.role()) && "public".equals(map.visibility()))) {
+            return map;
+        }
+        throw new ApiException(HttpStatus.FORBIDDEN, "没有修改该地图的权限");
+    }
+
     private ManagedMap readable(UUID id, UUID viewerId) {
         return maps.findById(id, viewerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Map not found"));

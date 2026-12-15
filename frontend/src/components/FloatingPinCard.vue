@@ -7,8 +7,9 @@ import MapDetailPanel from './MapDetailPanel.vue'
 const props = defineProps<{
   id: string
   pin?: MapPin
-  number: number
-  editable: boolean
+  number?: number
+  editable?: boolean
+  title?: string
   editorTitle?: string
   busy?: boolean
   active: boolean
@@ -39,6 +40,7 @@ function clamp(value: number, minimum: number, maximum: number) {
 }
 
 function preferenceHeight() {
+  if (props.title) return DEFAULT_DESKTOP_HEIGHT
   if (props.pin?.imageUrl) return props.editable ? 450 : 410
   if (props.pin?.description) return props.editable ? 208 : 168
   return MIN_HEIGHT
@@ -66,9 +68,14 @@ const rect = computed<CardRect>(() => {
   }
 })
 
-const cardTitle = computed(() => props.editorTitle || props.pin?.name)
+const cardTitle = computed(() => props.editorTitle || props.title || props.pin?.name)
+const closeLabel = computed(() => props.editorTitle ? '取消编辑' : props.title ? `关闭${props.title}` : '关闭地点详情')
 const visibleContent = computed(() => props.layout.width && props.layout.height && cardTitle.value)
 const shown = computed(() => !props.minimized && (!props.layout.narrow || props.active))
+
+function getBounds() {
+  return card.value?.getBoundingClientRect()
+}
 
 watch([() => props.layout.width, () => props.layout.height, () => props.layout.narrow], resetFrame)
 watch(() => props.editorTitle, async (title) => {
@@ -159,14 +166,15 @@ function moveWithKeyboard(event: KeyboardEvent) {
           <button type="button" class="icon-button" aria-label="最小化浮窗" title="最小化浮窗" @click="emit('minimize')">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 16h12" /></svg>
           </button>
-          <button type="button" class="icon-button" :aria-label="editorTitle ? '取消编辑' : '关闭地点详情'"
+          <button type="button" class="icon-button" :aria-label="closeLabel"
             :disabled="busy" @click="emit('close')">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
         </div>
       </header>
       <slot v-if="editorTitle" name="editor" />
-      <MapDetailPanel v-else-if="pin" :pin="pin" :editable="editable" @edit-pin="emit('editPin')" />
+      <slot v-else-if="title" :getBounds="getBounds" />
+      <MapDetailPanel v-else-if="pin" :pin="pin" :editable="!!editable" @edit-pin="emit('editPin')" />
     </section>
   </VueDraggableResizable>
 </template>

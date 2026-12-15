@@ -9,7 +9,7 @@ import { createMap, validateMapName } from '../api/mapManagement'
 import type { ManagedMap } from '../types/mapManagement'
 
 const props = defineProps<{ cityId: string; maps: readonly ManagedMap[]; state: string; error: string; selectedMapId: string }>()
-const emit = defineEmits<{ retry: []; created: [map: ManagedMap] }>()
+const emit = defineEmits<{ retry: []; created: [map: ManagedMap]; createFromGuide: [] }>()
 const auth = useAuth()
 const name = ref('')
 const busy = ref(false)
@@ -50,6 +50,8 @@ async function create() {
         <button class="button button--primary" :disabled="busy || auth.busy.value" type="submit">{{ busy ? '正在创建…' : '创建地图' }}</button>
       </form>
     </details>
+    <button v-if="!selectedMapId" class="button button--secondary" type="button" :disabled="busy || auth.busy.value"
+      @click="emit('createFromGuide')">从攻略创建地图</button>
     <StatePanel v-if="state === 'loading'" kind="loading" title="正在加载我的地图" description="请稍候。" />
     <StatePanel v-else-if="state === 'error'" kind="error" title="我的地图加载失败" :description="error" @retry="emit('retry')" />
     <StatePanel v-else-if="state === 'ready' && maps.length === 0" kind="empty" title="还没有自己的地图" description="从一个名字开始，创建第一张地图。" />

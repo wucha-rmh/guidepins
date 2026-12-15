@@ -90,7 +90,7 @@ defineExpose({ focusWindow, focusMinimized })
       <div ref="plane" class="floating-pin-plane">
         <slot :layout="layout" />
       </div>
-      <div v-if="minimized.length" ref="dock" class="floating-pin-dock" role="group" aria-label="已收起的图钉浮窗">
+      <div v-if="minimized.length" ref="dock" class="floating-pin-dock" role="group" aria-label="已收起的地图浮窗">
         <button v-for="item in minimized" :key="item.id" type="button"
           class="button button--secondary floating-pin-restore" :data-window-id="item.id"
           :aria-label="`恢复浮窗 ${item.title}`" :title="item.title"

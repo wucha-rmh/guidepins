@@ -7,10 +7,12 @@ import { FetchSource, PMTiles, Protocol } from 'pmtiles'
 import { fetchCityBoundary } from '../../api/city'
 import type { City } from '../../types/city'
 import type { MapPin } from '../../types/publicMap'
+import type { GuideCoordinates } from '../../features/guideImport/types'
 import { boundaryCollection, buildBoundaryLayers } from './boundary'
 import { hasMetroLayers, metroSelectionFor, type MetroDisplayOptions } from './metro'
 import { registerMetroStationIcon } from './metroStationIcon'
 import { createPinOverlay, type DraftPoint } from './pinLayers'
+import { createGuidePreviewLayer, type GuidePreviewPoint } from './guidePreviewLayer'
 import { createBasemapStyle } from './style'
 import { urbanViewFor } from './views'
 
@@ -140,6 +142,7 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
   })
   map.on('webglcontextlost', () => fail('地图绘制已中断，请重试加载底图。'))
   // 图钉图层要等样式加载完成才能添加；此前收到的图钉由 overlay 自行保存。
+  const guidePreview = createGuidePreviewLayer(map)
   const pinOverlay = createPinOverlay(map, {
     onPinSelect: (pinId) => { if (!disposed) events.pinSelected(pinId) },
     onMapPick: (point) => { if (!disposed) events.mapPicked(point) },
@@ -164,6 +167,7 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
     layersReady = true
     applyMetroDisplay()
     pinOverlay.install()
+    guidePreview.install()
     void loadBoundary()
   })
   map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
@@ -182,6 +186,14 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
     fitUrban: () => map.flyTo({ center: urban.center, zoom: urban.zoom, duration: 600 }),
     setPins(nextPins: MapPin[], selectedId: string) {
       pinOverlay.update(nextPins, selectedId)
+    },
+    setGuidePreview(points: GuidePreviewPoint[]) {
+      guidePreview.update(points)
+    },
+    focusGuidePoint(point: GuideCoordinates, offset: [number, number]) {
+      if (!disposed && layersReady) {
+        map.easeTo({ center: [point.longitude, point.latitude], zoom: Math.max(15, map.getZoom()), offset, duration: 350 })
+      }
     },
     /** 编辑中的草稿位置；传 null 清除虚线圆环。 */
     setDraftPin(nextDraft: DraftPoint | null) {
@@ -204,6 +216,7 @@ export function createBasemap(container: HTMLElement, city: City, events: Basema
       clearTimeout(timeout)
       lifecycle.abort()
       resizeObserver.disconnect()
+      guidePreview.destroy()
       pinOverlay.destroy()
       map.remove()
       removeProtocol('pmtiles')

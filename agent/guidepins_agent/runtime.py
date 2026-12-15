@@ -9,7 +9,7 @@ from langchain_openai import ChatOpenAI
 
 from .guide_import.adapters.amap import AmapPoiClient
 from .guide_import.adapters.postgres import PostgresPoiHistory
-from .guide_import.adapters.xiaohongshu import XiaohongshuReader
+from .guide_import.adapters.site_reader import SiteArticleReader
 from .guide_import.agent import LangChainGuideAgent
 from .guide_import.analysis import GuideImportService
 from .settings import Settings
@@ -37,7 +37,7 @@ async def create_guide_import_service() -> AsyncIterator[GuideImportService]:
             http_async_client=client,
         )
         yield GuideImportService(
-            reader=XiaohongshuReader(),
+            reader=SiteArticleReader(),
             agent=LangChainGuideAgent(model),
             poi=AmapPoiClient(client, settings.amap_key),
             history=PostgresPoiHistory(settings.database_url, settings.database_user, settings.database_password),

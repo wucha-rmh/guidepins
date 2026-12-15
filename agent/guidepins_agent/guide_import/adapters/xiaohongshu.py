@@ -1,66 +1,24 @@
 """只读取任务绑定的小红书链接及其公开笔记正文。"""
 
-import asyncio
-import ipaddress
 import json
 import re
-import socket
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
-
-import aiohttp
-from aiohttp.abc import AbstractResolver
+from urllib.parse import urlsplit
 
 from ..models import AnalysisError, normalize_guide_text
+from .public_html import check_https_url, fetch_public_html
 
 
 SHORT_HOSTS = {"xhslink.cn", "www.xhslink.cn", "xhslink.com", "www.xhslink.com"}
 NOTE_HOSTS = {"xiaohongshu.com", "www.xiaohongshu.com"}
 NOTE_PATH = re.compile(r"/(?:explore|discovery/item)/([0-9a-f]{24})/?")
 SHORT_PATH = re.compile(r"/(?:[om]/)?[a-zA-Z0-9]+/?")
-REDIRECT_STATUSES = {301, 302, 303, 307, 308}
-MAX_BODY = 3 * 1024 * 1024
 STATE_START = re.compile(r"window\.__INITIAL_STATE__\s*=\s*(?=\{)")
 JS_UNDEFINED = re.compile(r'"(?:\\.|[^"\\])*"|\bundefined\b', re.DOTALL)
 
 
-class PublicResolver(AbstractResolver):
-    """返回已校验的真实连接地址，连接时沿用原主机名校验证书。"""
-
-    async def resolve(self, host, port=0, family=socket.AF_UNSPEC):
-        answers = await asyncio.get_running_loop().getaddrinfo(
-            host, port, family=family, type=socket.SOCK_STREAM
-        )
-        records = []
-        for address_family, _, proto, _, endpoint in answers:
-            address = ipaddress.ip_address(endpoint[0])
-            if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-                address = address.ipv4_mapped
-            if not address.is_global or address.is_multicast:
-                raise OSError("攻略主机解析到了非公网地址")
-            records.append({
-                "hostname": host,
-                "host": endpoint[0],
-                "port": port,
-                "family": address_family,
-                "proto": proto,
-                "flags": socket.AI_NUMERICHOST,
-            })
-        return records
-
-    async def close(self):
-        pass
-
-
 def check_url(url: str) -> str | None:
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme != "https"
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.port not in (None, 443)
-    ):
-        raise AnalysisError("UNSUPPORTED_GUIDE_URL", "请提供小红书 HTTPS 笔记链接", 422)
+    parsed = check_https_url(url)
     if parsed.hostname in NOTE_HOSTS:
         if parsed.path == "/login" or parsed.path.startswith("/login/"):
             raise AnalysisError("GUIDE_LOGIN_REQUIRED", "小红书要求登录后才能读取此笔记")
@@ -118,39 +76,14 @@ def extract_note(html: str, note_id: str) -> str:
 
 
 class XiaohongshuReader:
+    hosts = SHORT_HOSTS | NOTE_HOSTS
+
     def validate_url(self, url: str) -> None:
         check_url(url)
 
     async def read(self, url: str) -> str:
-        return await read_article(url)
-
-async def read_article(url: str) -> str:
-    connector = aiohttp.TCPConnector(resolver=PublicResolver(), use_dns_cache=False)
-    try:
-        async with aiohttp.ClientSession(
-            connector=connector,
-            timeout=aiohttp.ClientTimeout(total=8),
-            headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"},
-        ) as client, asyncio.timeout(15):
-            for _ in range(5):
-                note_id = check_url(url)
-                async with client.get(url, allow_redirects=False) as response:
-                    if response.status in REDIRECT_STATUSES and response.headers.get("Location"):
-                        url = urljoin(url, response.headers["Location"])
-                        continue
-                    if response.status in (401, 403):
-                        raise AnalysisError("GUIDE_ACCESS_DENIED", "小红书限制访问此笔记")
-                    if response.status != 200 or note_id is None or response.content_type != "text/html":
-                        raise AnalysisError("GUIDE_TEXT_UNAVAILABLE", "小红书未返回笔记正文页面")
-
-                    body = bytearray()
-                    async for chunk in response.content.iter_chunked(32768):
-                        body.extend(chunk)
-                        if len(body) > MAX_BODY:
-                            raise AnalysisError("GUIDE_TOO_LARGE", "攻略页面超出读取大小限制")
-                    return extract_note(body.decode("utf-8", errors="replace"), note_id)
-    except (TimeoutError, aiohttp.ClientError):
-        raise AnalysisError("GUIDE_FETCH_FAILED", "读取小红书攻略失败，请检查链接后重试") from None
-    except ValueError:
-        raise AnalysisError("UNSUPPORTED_GUIDE_URL", "小红书链接或跳转地址无效", 422) from None
-    raise AnalysisError("GUIDE_REDIRECT_LIMIT", "小红书攻略链接的跳转次数过多")
+        final_url, html = await fetch_public_html(url, check_url)
+        note_id = check_url(final_url)
+        if note_id is None:
+            raise AnalysisError("GUIDE_TEXT_UNAVAILABLE", "小红书短链未跳转至笔记正文")
+        return extract_note(html, note_id)

@@ -9,6 +9,7 @@ import com.guidepins.publicmap.domain.MapPin;
 import com.guidepins.publicmap.mapper.PublicMapDataMapper;
 import com.guidepins.publicmap.mapper.PinImageFiles;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
@@ -48,6 +49,15 @@ public class PinEditingService {
                     readable(mapId, user.id());
                     throw new ApiException(HttpStatus.FORBIDDEN, "没有修改该地图的权限");
                 });
+    }
+
+    public record NewPin(String name, String description, double longitude, double latitude) {}
+
+    /** 复用单个图钉的校验和写权限。创建地图时加入同一事务。 */
+    @Transactional
+    public List<MapPin> createBatch(UUID mapId, List<NewPin> pins, AccountIdentity user) {
+        return pins.stream().map(pin -> create(mapId, pin.name(), pin.description(), pin.longitude(), pin.latitude(),
+                null, false, null, user)).toList();
     }
 
     /** 修改图钉时锁住旧图片引用。取消或失败不动旧文件。 */

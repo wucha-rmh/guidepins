@@ -3,10 +3,13 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import AccountEntry from '../components/AccountEntry.vue'
 import { useAuth } from '../composables/useAuth'
+import GuideImportTaskDock from '../features/guideImport/GuideImportTaskDock.vue'
+import { provideGuideImportTasks } from '../features/guideImport/useGuideImport'
 
 const mainContent = ref<HTMLElement | null>(null)
 const route = useRoute()
 const { state, error, notice, busy, restore, logout } = useAuth()
+provideGuideImportTasks()
 
 function checkVisibleSession() {
   if (document.visibilityState === 'visible') void restore()
@@ -49,4 +52,5 @@ onBeforeUnmount(() => {
   <main id="main-content" ref="mainContent" tabindex="-1">
     <RouterView />
   </main>
+  <GuideImportTaskDock />
 </template>

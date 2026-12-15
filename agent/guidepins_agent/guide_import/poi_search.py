@@ -2,7 +2,7 @@
 
 import asyncio
 
-from .models import AnalysisError, Candidate, MAX_PLACES, SearchStatus, SearchTrace
+from .models import AnalysisError, Candidate, MAX_PLACES, MAX_QUERIES_PER_PLACE, SearchStatus, SearchTrace
 from .ports import PoiProvider, RecordPoiSearch
 
 
@@ -21,6 +21,7 @@ class PoiSearch:
 
     @property
     def remaining(self) -> int:
+        # 已记录的请求尝试均计入额度，包含失败请求。
         return self._budget - len(self.queries)
 
     async def search(self, place: str, keywords: str) -> dict[str, object]:
@@ -34,6 +35,8 @@ class PoiSearch:
                 return {"status": "budget_exhausted", "remaining": 0}
             if key not in self._last_query and len(self._last_query) >= MAX_PLACES:
                 return {"status": "place_limit", "remaining": self.remaining}
+            if sum(query.place.casefold() == key for query in self.queries) >= MAX_QUERIES_PER_PLACE:
+                return {"status": "place_query_limit", "remaining": self.remaining}
 
             request_no = len(self.queries) + 1
             try:
@@ -41,6 +44,7 @@ class PoiSearch:
                     city=self._city, keywords=keywords, request_no=request_no, record=self._record,
                 )
             except AnalysisError as error:
+                # 留存失败后阻止本任务继续发出无法记录的请求。
                 self._audit_error = error
                 raise
 
@@ -59,6 +63,7 @@ class PoiSearch:
             )
             return {
                 "status": trace.status,
+                "request_no": trace.request_no,
                 "remaining": self.remaining,
                 "error_code": trace.error_code,
                 "candidates": [candidate.model_dump() for candidate in result.candidates],

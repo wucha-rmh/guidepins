@@ -1,7 +1,7 @@
 import { apiRequest } from './client'
 import type { ManagedMap } from '../types/mapManagement'
 
-function isManagedMap(value: unknown): value is ManagedMap {
+export function isManagedMap(value: unknown): value is ManagedMap {
   if (typeof value !== 'object' || value === null) return false
   const item = value as Partial<ManagedMap>
   return [item.id, item.cityId, item.name, item.ownerId].every((v) => typeof v === 'string' && v.trim().length > 0) &&

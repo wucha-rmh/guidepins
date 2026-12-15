@@ -9,6 +9,7 @@ from uuid import UUID
 from .models import Candidate, GuideDecisions, ResultKind
 
 
+# 同时携带供留存的 HTTP 响应和供分析使用的候选。
 @dataclass
 class PoiSearchResult:
     query_params: dict[str, str | int]
@@ -19,7 +20,10 @@ class PoiSearchResult:
     candidates: list[Candidate] = field(default_factory=list)
 
 
+# 记录回调已绑定任务，调用时提供请求序号和结果。
 type RecordPoiSearch = Callable[[int, PoiSearchResult], Awaitable[None]]
+
+# Agent 通过绑定到当前任务的回调读取正文和发起搜索。
 type ReadGuideTool = Callable[[], Awaitable[str]]
 type SearchPoiTool = Callable[[str, str, str], Awaitable[dict[str, object]]]
 
@@ -45,4 +49,5 @@ class PoiProvider(Protocol):
 
 
 class PoiHistory(Protocol):
+    # 记录回调的有效期与分析任务会话一致。
     def task_session(self, task_id: UUID) -> AbstractAsyncContextManager[RecordPoiSearch]: ...
