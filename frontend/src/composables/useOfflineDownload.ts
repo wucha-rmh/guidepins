@@ -20,10 +20,10 @@ export function useOfflineDownload(mapId: () => string) {
     let timedOut = false
     const timer = setTimeout(() => { timedOut = true; controller.abort() }, 120000)
     try {
-      const file = await fetchOfflineMap(id, controller.signal)
+      const { file, filename } = await fetchOfflineMap(id, controller.signal)
       if (active !== controller || controller.signal.aborted) return
       const url = URL.createObjectURL(file)
-      const anchor = document.createElement('a'); anchor.href = url; anchor.download = `拾点地图-南京-${id}.html`
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename
       document.body.append(anchor); anchor.click(); anchor.remove()
       setTimeout(() => URL.revokeObjectURL(url), 60000)
       notice.value = '文件已交给浏览器保存。保存后双击 HTML 文件，即可离线查看。'

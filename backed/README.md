@@ -165,13 +165,13 @@ JSON 接口返回 `{code, message, data}`，`code` 与 HTTP 状态一致，错�
 
 ## 离线地图
 
-`GET /api/maps/{mapId}/offline` 从南京地图生成快照，沿用在线读取权限。成功响应为 `text/html; charset=UTF-8` 的附件并带 `Cache-Control: no-store`。不支持的城市返回 400，地图不存在或不可读返回 404，瓦片超限返回 413，归档、模板缺失或生成繁忙返回 503。
+`GET /api/maps/{mapId}/offline` 从南京或苏州地图生成快照，沿用在线读取权限。成功响应为 `text/html; charset=UTF-8` 的附件并带 `Cache-Control: no-store`。不支持的城市返回 400，地图不存在或不可读返回 404，瓦片超限返回 413，归档、模板缺失或生成繁忙返回 503。
 
 快照为版本 2，包含地图、城市、时间和地点文字与坐标。全市概况瓦片为 z7～12，图钉周围约 2 公里提取 z13～16 瓦片，交叠去重。导出先在只读事务获取快照，再在事务外处理文件，最多并发两份。浏览器可通过 `file://` 断网打开，公开状态变化影响后续下载。
 
 1. 使用 `mvn clean` 时先清理后端。
 2. 在 `frontend` 执行 `npm run build:offline` 或 `npm run build`，生成 `backed/target/offline-assets/offline/viewer.html`。
-3. 在 `backed` 构建 JAR，Maven 将查看器打进类路径。部署时提供南京底图和包含离线模板的 JAR。
+3. 在 `backed` 构建 JAR，Maven 将查看器打进类路径。部署时提供南京、苏州底图和包含离线模板的 JAR。
 
 遇到 503，先核对所下载地图的城市、PMTiles 路径以及 JAR 中是否存在 `offline/viewer.html`。前端等待上限为 120 秒，切图或退出后取消在途请求。
 

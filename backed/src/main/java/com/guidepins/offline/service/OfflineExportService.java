@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guidepins.auth.domain.AccountIdentity;
 import com.guidepins.basemap.service.BasemapService;
 import com.guidepins.exception.ApiException;
+import com.guidepins.exception.ResourceNotFoundException;
 import com.guidepins.offline.mapper.PmtilesExtractor;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -36,18 +37,21 @@ public class OfflineExportService {
             if (!template.exists()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "离线查看器尚未构建，请维护者执行 npm run build:offline");
             String html;
             try (var input = template.getInputStream()) { html = new String(input.readAllBytes(), StandardCharsets.UTF_8); }
-            var pack = extractor.extract(basemaps.pmtiles("320100").getFile().toPath(), snapshot.city().bounds(), snapshot.pins());
+            var city = snapshot.city();
+            var basemap = basemaps.pmtiles(city.code()).getFile().toPath();
+            var pack = extractor.extract(basemap, city.bounds(), snapshot.pins());
             var compressed = new ByteArrayOutputStream();
             // 合并压缩索引、内容与瓦片，减少 JSON 和逐片 Base64 的额外占用。
             try (var gzip = new GZIPOutputStream(compressed)) {
                 json.writeValue(gzip, Map.of("snapshot", snapshot, "basemap", pack));
             }
             html = html.replace("__GUIDEPINS_PAYLOAD__", Base64.getEncoder().encodeToString(compressed.toByteArray()));
-            return new Download("拾点地图-南京-" + mapId + ".html", html.getBytes(StandardCharsets.UTF_8));
+            return new Download("拾点地图-" + city.name() + "-" + mapId + ".html", html.getBytes(StandardCharsets.UTF_8));
         } catch (PmtilesExtractor.LimitExceededException error) {
             throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, error.getMessage());
-        } catch (IOException error) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "离线文件生成失败，请检查南京底图文件后重试");
+        } catch (IOException | ResourceNotFoundException error) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "离线文件生成失败，请检查" + snapshot.city().name() + "底图文件后重试");
         } finally { exporting.release(); }
     }
 }

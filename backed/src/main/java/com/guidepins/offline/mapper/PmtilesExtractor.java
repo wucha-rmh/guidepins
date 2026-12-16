@@ -63,7 +63,7 @@ public class PmtilesExtractor {
                 }
                 tiles.put(key, index);
             }
-            if (tiles.isEmpty()) throw new IOException("南京底图未包含所需瓦片");
+            if (tiles.isEmpty()) throw new IOException("底图未包含所需瓦片");
             return new Pack(tiles, blobs, archive.tileCompression, archive.minZoom,
                     OVERVIEW_ZOOM, DETAIL_ZOOM, RADIUS_METERS, coverage);
         }

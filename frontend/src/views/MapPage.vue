@@ -444,7 +444,7 @@ async function focusActiveWindow() {
         <StatePanel v-else-if="mapId && !mapMissing && detailState === 'error'" kind="error" title="地图详情加载失败"
           :description="detailError" @retry="reloadDetail" />
         <p v-else-if="detail && !mapMissing && !pins.length" class="map-empty-note">这张地图还没有地点</p>
-        <OfflineDownloadPanel v-if="city.code === '320100' && detail && !mapMissing && authState === 'ready'"
+        <OfflineDownloadPanel v-if="['320100', '320500'].includes(city.code) && detail && !mapMissing && authState === 'ready'"
           :key="`${detail.id}:${user?.id ?? 'guest'}`" :map-id="detail.id" />
       </aside>
       <button ref="sidebarToggle" class="sidebar-toggle" type="button" :aria-expanded="!sidebarCollapsed" aria-controls="map-sidebar"

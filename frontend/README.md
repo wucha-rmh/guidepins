@@ -63,7 +63,7 @@ npm run dev
 
 ## 单文件离线
 
-南京地图侧栏提供「下载离线地图」。保存在本机的 HTML 可在 Windows Edge 或 Chrome 断网打开，浏览全市概况、图钉周边细节及地点说明。构建时运行 `npm run build:offline` 或完整 `npm run build`，随后重新构建后端 JAR。 [离线接口和发布顺序](../backed/README.md#离线地图)
+南京、苏州地图侧栏提供「下载离线地图」。保存在本机的 HTML 可在 Windows Edge 或 Chrome 断网打开，浏览全市概况、图钉周边细节及地点说明。构建时运行 `npm run build:offline` 或完整 `npm run build`，随后重新构建后端 JAR。 [离线接口和发布顺序](../backed/README.md#离线地图)
 
 ## 静态资源与制图
 

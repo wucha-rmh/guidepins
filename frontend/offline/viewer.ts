@@ -29,7 +29,9 @@ async function start() {
   const { snapshot, basemap } = data
   if (snapshot.version !== 2) throw new Error('离线文件版本不受支持。')
   byId('title').textContent = snapshot.name
-  document.title = `${snapshot.name} · 南京离线地图`
+  const cityTitle = `${snapshot.city.name}离线地图`
+  document.title = `${snapshot.name} · ${cityTitle}`
+  byId('map').setAttribute('aria-label', cityTitle)
   byId('time').textContent = `保存于 ${new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(snapshot.exportedAt))}`
   const workerUrl = URL.createObjectURL(new Blob([__OFFLINE_WORKER__], { type: 'text/javascript' }))
   setWorkerUrl(workerUrl)
@@ -48,7 +50,7 @@ async function start() {
   style.sources.detail = { type: 'vector', tiles: ['offline://detail/{z}/{x}/{y}'],
     minzoom: basemap.overviewZoom + 1, maxzoom: basemap.detailZoom }
   const isMetro = (layer: LayerSpecification) => 'source-layer' in layer && layer['source-layer']?.startsWith('metro_')
-  // 地铁只取全市来源，不再叠加详细来源，避免两套缩放几何产生双线和重复站点。
+  // 线路与站点只使用全市来源，避免两套缩放几何重复绘制。
   const metroLayers = style.layers.filter(isMetro)
   const detailed = style.layers.filter(layer => 'source' in layer && layer.source === 'city' && !isMetro(layer))
     .map(layer => ({ ...layer, id: `detail-${layer.id}`, source: 'detail', minzoom: Math.max(13, layer.minzoom ?? 0) } as LayerSpecification))
@@ -73,7 +75,7 @@ async function start() {
     paint: { 'line-color': '#b96540', 'line-width': 1.3, 'line-opacity': 0.65, 'line-dasharray': [4, 4] } })
   const b = snapshot.city.bounds
   const cityBounds: LngLatBoundsLike = [[b.west, b.south], [b.east, b.north]]
-  const map = new LibreMap({ container: 'map', style, center: [118.79, 32.055], zoom: 12,
+  const map = new LibreMap({ container: 'map', style, center: [(b.west + b.east) / 2, (b.south + b.north) / 2], zoom: 12,
     // 全市适配需要容许市界外留白；严格 maxBounds 会把狭长城市强制放大并裁掉南北两端。
     minZoom: basemap.minZoom, maxZoom: 20, renderWorldCopies: false,
     dragRotate: false, pitchWithRotate: false, localIdeographFontFamily: 'Microsoft YaHei, PingFang SC, sans-serif' })
