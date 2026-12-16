@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import AccountEntry from '../components/AccountEntry.vue'
 import { useAuth } from '../composables/useAuth'
 import GuideImportTaskDock from '../features/guideImport/GuideImportTaskDock.vue'
 import { provideGuideImportTasks } from '../features/guideImport/useGuideImport'
+import { mapReturnPath } from '../lib/personalNavigation'
 
 const mainContent = ref<HTMLElement | null>(null)
 const route = useRoute()
+const inSettings = computed(() => route.name === 'settings' || route.name === 'settings-profile')
+const settingsTo = computed(() => {
+  if (inSettings.value) return route.fullPath
+  const from = mapReturnPath(route.fullPath)
+  return { name: 'settings', query: from ? { from } : {} }
+})
 const { state, error, notice, busy, restore, logout } = useAuth()
 provideGuideImportTasks()
 
@@ -38,7 +45,7 @@ onBeforeUnmount(() => {
     </RouterLink>
     <span class="header-caption">沿着地图，发现值得停留的地方</span>
     <nav class="header-nav" aria-label="主要导航">
-      <RouterLink to="/" :aria-current="route.name === 'cities' ? 'page' : undefined">城市目录</RouterLink>
+      <RouterLink :to="settingsTo" :aria-current="inSettings ? 'page' : undefined">设置</RouterLink>
       <AccountEntry />
     </nav>
   </header>

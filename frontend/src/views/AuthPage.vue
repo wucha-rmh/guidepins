@@ -7,7 +7,7 @@ import FormField from '../components/FormField.vue'
 import { useAuth } from '../composables/useAuth'
 import type { Credentials } from '../types/auth'
 import { DEFAULT_PHONE_REGION, phoneForRequest, phoneRegions } from '../lib/phone'
-import { authReturnPath, mapReturnPath } from '../lib/personalNavigation'
+import { authReturnPath, mapReturnPath, PERSONAL_SETTINGS_PATH } from '../lib/personalNavigation'
 import './AuthPage.css'
 
 const route = useRoute()
@@ -22,10 +22,11 @@ const busy = ref(false)
 const error = ref('')
 const message = ref('')
 let active = true
-// 登录可返回原地图或个人主页；内部目标统一校验，避免外部跳转。
+// 登录可返回原地图或设置中的个人资料，目标统一校验。
 const returnTo = computed(() => authReturnPath(route.query.redirect))
-// 访客浏览入口回到可浏览的地图或城市目录，避免再次进入需要登录的个人主页。
-const browseTo = computed(() => returnTo.value.startsWith('/me')
+const returnsToProfile = computed(() => returnTo.value.split('?', 1)[0] === PERSONAL_SETTINGS_PATH)
+// 访客从个人资料登录页离开时，返回可浏览的地图或城市目录。
+const browseTo = computed(() => returnsToProfile.value
   ? mapReturnPath(new URLSearchParams(returnTo.value.split('?')[1]).get('from')) ?? '/'
   : returnTo.value)
 
@@ -86,7 +87,7 @@ async function submit() {
       <h2 id="account-heading">{{ state === 'ready' && user ? '当前账号' : registering ? '创建账号' : '登录拾点地图' }}</h2>
       <template v-if="state === 'ready' && user">
         <p class="form-help">当前已登录 {{ user.email || user.phone }}。</p>
-        <RouterLink class="button button--primary" :to="returnTo">{{ returnTo.startsWith('/me') ? '返回个人主页' : '返回地图' }}</RouterLink>
+        <RouterLink class="button button--primary" :to="returnTo">{{ returnsToProfile ? '返回个人资料' : '返回地图' }}</RouterLink>
       </template>
       <template v-else>
       <div class="auth-mode-switch" role="group" aria-label="登录或注册">

@@ -173,8 +173,7 @@ h1, h2, h3, h4, p { margin: 0; }
 
 @media (max-width: 720px) {
   body:has(.map-page) .site-header { justify-content: space-between; gap: 8px; padding: 0 12px; }
-  body:has(.map-page) .header-caption,
-  body:has(.map-page) .header-nav > a:first-child { display: none; }
+  body:has(.map-page) .header-caption { display: none; }
   .map-page { padding-inline: 8px; }
   .map-page-heading { height: 52px; gap: 8px; }
   .map-heading-title { gap: 8px; }

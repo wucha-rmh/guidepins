@@ -6,20 +6,20 @@ import { personalPagePath } from '../lib/personalNavigation'
 import AccountAvatar from './AccountAvatar.vue'
 import '../styles/components/AccountEntry.css'
 
-// 全站只保留个人主页入口；账号资料、头像编辑和退出由个人页面承接。
+// 头像直达设置中的个人资料；访客登录后回到同一位置。
 const route = useRoute()
 const { user, state } = useAuth()
 const signedIn = computed(() => state.value === 'ready' && user.value !== null)
 const destination = computed(() => {
-  const path = route.name === 'personal-home' ? route.fullPath : personalPagePath(route.fullPath)
+  const from = route.name === 'settings' || route.name === 'settings-profile' ? route.query.from : route.fullPath
+  const path = personalPagePath(from)
   return state.value === 'ready' && !user.value ? { name: 'auth', query: { redirect: path } } : path
 })
 </script>
 
 <template>
-  <RouterLink class="personal-center-trigger" :class="{ 'personal-center-trigger--signed-in': signedIn }"
-    :to="destination" aria-label="个人主页" title="个人主页" :aria-busy="state === 'loading'"
-    :aria-current="route.name === 'personal-home' ? 'page' : undefined">
-    <AccountAvatar :account="signedIn ? user : null" />
+  <RouterLink class="personal-center-trigger" :to="destination" aria-label="个人资料"
+    :aria-busy="state === 'loading'" :aria-current="route.name === 'settings-profile' ? 'page' : undefined">
+    <AccountAvatar :account="signedIn ? user : null" image-only />
   </RouterLink>
 </template>

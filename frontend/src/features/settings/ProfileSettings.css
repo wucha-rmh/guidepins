@@ -1,0 +1,13 @@
+/* 账号、头像与会话操作随设置内容一起排列。 */
+.profile-settings-card { padding-block: 22px; }
+.profile-account-details { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin: 0; }
+.profile-account-details dt { color: var(--muted); font-size: .75rem; line-height: 1.6; }
+.profile-account-details dd { margin: 6px 0 0; font-size: .875rem; line-height: 1.7; overflow-wrap: anywhere; }
+.profile-avatar-section, .profile-actions { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
+.profile-avatar-section h3 { margin-bottom: 14px; font-size: .9375rem; font-weight: 500; }
+.profile-avatar-section .avatar-editor { max-width: 544px; padding: 0; border: 0; }
+.profile-avatar-section .avatar-preview { width: 88px; height: 88px; }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.profile-actions .button { font-size: .875rem; }
+
+@media (max-width: 480px) { .profile-account-details { grid-template-columns: minmax(0, 1fr); gap: 12px; } }

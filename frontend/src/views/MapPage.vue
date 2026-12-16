@@ -27,6 +27,7 @@ import { useGuideImport } from '../features/guideImport/useGuideImport'
 import { isActiveGuideImport, type GuideCandidate, type GuideCoordinates, type GuideImportConfirmationInput,
   type GuidePinDraft } from '../features/guideImport/types'
 import type { GuidePreviewPoint } from '../lib/basemap/guidePreviewLayer'
+import { mapPreferences } from '../features/settings/mapPreferences'
 
 const route = useRoute()
 const router = useRouter()
@@ -284,7 +285,11 @@ onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 const narrowLayout = window.matchMedia('(max-width: 720px)')
-const sidebarCollapsed = ref(narrowLayout.matches)
+function initialSidebarCollapsed(automatic: boolean) {
+  const { sidebarMode } = mapPreferences.value
+  return sidebarMode === 'auto' ? automatic : sidebarMode === 'collapsed'
+}
+const sidebarCollapsed = ref(initialSidebarCollapsed(narrowLayout.matches))
 const sidebar = ref<HTMLElement | null>(null)
 const sidebarToggle = ref<HTMLButtonElement | null>(null)
 let sidebarScrollTop = 0
@@ -302,7 +307,13 @@ async function setSidebarCollapsed(collapsed: boolean) {
     if (sidebar.value) sidebar.value.scrollTop = sidebarScrollTop
   }
 }
-watch(cityId, () => { sidebarScrollTop = 0; sidebarCollapsed.value = false })
+watch([cityId, mapId], ([city], [previousCity]) => {
+  // 复用同一个地图页面时也读取固定偏好，自动模式沿用切城时展开列表的行为。
+  if (city !== previousCity || mapPreferences.value.sidebarMode !== 'auto') {
+    void setSidebarCollapsed(initialSidebarCollapsed(false))
+  }
+  if (city !== previousCity) sidebarScrollTop = 0
+})
 watch(mine, (value) => { if (value) void setSidebarCollapsed(false) })
 watch(guideImport.open, (open) => {
   if (!open) {
