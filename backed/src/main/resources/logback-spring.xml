@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <springProperty name="OPERATIONS_LOG_FILE" source="guidepins.logging.operations.file"
+                    defaultValue="logs/operations.log"/>
+
+    <!-- 两类 AOP 日志写入同一文件，按日期和大小归档。 -->
+    <appender name="OPERATIONS_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${OPERATIONS_LOG_FILE}</file>
+        <encoder>
+            <charset>UTF-8</charset>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${OPERATIONS_LOG_FILE}.%d{yyyy-MM-dd}.%i.gz</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>14</maxHistory>
+            <totalSizeCap>200MB</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <logger name="com.guidepins.operations" level="INFO" additivity="false">
+        <appender-ref ref="OPERATIONS_FILE"/>
+    </logger>
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

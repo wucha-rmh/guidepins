@@ -21,8 +21,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 guidepins \
     && useradd --uid 10001 --gid guidepins --no-create-home --shell /usr/sbin/nologin guidepins \
-    && install -d -o guidepins -g guidepins /var/lib/guidepins/avatars /var/lib/guidepins/pin-images
+    && install -d -o guidepins -g guidepins /var/lib/guidepins/avatars /var/lib/guidepins/pin-images /var/log/guidepins
 COPY --from=backend-build /workspace/backed/target/guidepins-backend-0.1.0-SNAPSHOT.jar ./guidepins.jar
+ENV GUIDEPINS_LOGGING_OPERATIONS_FILE=/var/log/guidepins/operations.log
 USER guidepins
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/guidepins.jar"]

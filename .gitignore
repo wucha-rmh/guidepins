@@ -17,6 +17,8 @@ target/
 .env.*
 !.env.example
 *.log
+/logs/
+/backed/logs/
 
 # 编辑器和操作系统生成的文件
 .idea/

@@ -40,6 +40,7 @@ services:
         bind:
           create_host_path: false
       - uploads:/var/lib/guidepins
+      - operation-logs:/var/log/guidepins
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "--max-time", "3", "http://127.0.0.1:8080/api/cities"]
       interval: 15s
@@ -77,3 +78,4 @@ networks:
 
 volumes:
   uploads:
+  operation-logs:
