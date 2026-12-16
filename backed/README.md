@@ -74,4 +74,6 @@ docker compose --env-file /etc/guidepins/compose.env up -d --build --wait
 curl --fail http://127.0.0.1:18080/api/cities
 ```
 
-前端容器默认只绑定宿主机的 `127.0.0.1:18080`，预览可通过 SSH 隧道访问。原站的 `8088` 入口验证完成后，再启用 [宿主机 Nginx 示例](../deploy/nginx-host.conf.example) 切换 `80`。公网登录使用 HTTPS，并保持 `GUIDEPINS_COOKIE_SECURE=true`。
+日常更新在服务器运行 `bash /opt/guidepins/deploy/update.sh`。首次使用前先拉取包含此脚本的版本，脚本以首次运行时的本地提交作为部署基准。之后拉取 `origin/master`，有尚未切换的提交时才构建镜像，构建成功后切换容器。每次运行都通过公网 HTTPS 检查首页和城市 API。可用 `GUIDEPINS_PUBLIC_URL` 指定公网访问地址。
+
+宿主机 Nginx 在 `443` 提供 HTTPS，并将 `80` 上的普通请求跳转到 HTTPS。前端容器通过 `127.0.0.1:18080` 接收宿主机 Nginx 的转发。证书由 `guidepins-certbot-renew.timer` 自动续期，续期后重载 Nginx。公网登录使用 `GUIDEPINS_COOKIE_SECURE=true`。 [公网入口](https://111.228.33.235/)
