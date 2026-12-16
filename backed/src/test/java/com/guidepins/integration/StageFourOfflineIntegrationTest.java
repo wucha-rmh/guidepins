@@ -24,6 +24,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.ContentDisposition;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -37,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @EnabledIfEnvironmentVariable(named = "GUIDEPINS_TEST_DB_URL", matches = ".+")
 class StageFourOfflineIntegrationTest {
     private static final UUID CITY = UUID.fromString("32010000-0000-4000-8000-000000000001");
+    private static final UUID SUZHOU = UUID.fromString("32050000-0000-4000-8000-000000000001");
     private static final String PASSWORD = "GuidePins-Test-123!";
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -48,6 +50,7 @@ class StageFourOfflineIntegrationTest {
         if (realRoot != null && !realRoot.isBlank()) { registry.add("guidepins.basemap.root", () -> realRoot); return; }
         Path root = Path.of("target", "stage-four-basemap").toAbsolutePath();
         PmtilesExtractorTest.fixture(root.resolve("320100-南京市/test.pmtiles"));
+        PmtilesExtractorTest.fixture(root.resolve("320500-苏州市/test.pmtiles"), 18635, 4885218858L);
         registry.add("guidepins.basemap.root", root::toString);
     }
 
@@ -141,5 +144,30 @@ class StageFourOfflineIntegrationTest {
         }
         mvc.perform(get(path(publicMap))).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400));
         mvc.perform(get("/api/maps/not-a-uuid/offline")).andExpect(status().isBadRequest());
+    }
+
+    @Test void exportsSuzhouWithItsOwnTilesAndRespectsMapVisibility() throws Exception {
+        try (var connection = ownerConnection()) {
+            var sql = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            sql.update("INSERT INTO city(id,code,name,basemap_path,west,south,east,north) VALUES (?, '320500','苏州','/maps/320500.pmtiles',119.9,30.7,121.4,32.1)", SUZHOU);
+            sql.update("UPDATE travel_map SET city_id=? WHERE id IN (?,?)", SUZHOU, publicMap, privateMap);
+            sql.update("UPDATE map_pin SET longitude=120.63,latitude=31.32 WHERE map_id=?", publicMap);
+        }
+        var response = mvc.perform(get(path(publicMap))).andExpect(status().isOk()).andReturn().getResponse();
+        assertEquals("拾点地图-苏州-" + publicMap + ".html",
+                ContentDisposition.parse(response.getHeader("Content-Disposition")).getFilename());
+        var payload = unpack(response.getContentAsByteArray());
+        assertEquals("320500", payload.at("/snapshot/city/code").asText());
+        assertTrue(payload.at("/basemap/tiles").has("7/106/52"));
+        assertTrue(payload.at("/basemap/tiles").has("16/54728/26759"));
+        assertFalse(payload.at("/basemap/tiles").has("16/54393/26609"));
+        assertEquals(2, payload.at("/snapshot/pins").size());
+
+        mvc.perform(get(path(privateMap))).andExpect(status().isNotFound());
+        mvc.perform(get(path(privateMap)).cookie(cookie("other@example.test"))).andExpect(status().isNotFound());
+        mvc.perform(get(path(privateMap)).cookie(cookie("admin@example.test"))).andExpect(status().isNotFound());
+        var privateResponse = mvc.perform(get(path(privateMap)).cookie(cookie("owner@example.test")))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertEquals("320500", unpack(privateResponse.getContentAsByteArray()).at("/snapshot/city/code").asText());
     }
 }

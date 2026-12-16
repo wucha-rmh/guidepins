@@ -73,4 +73,4 @@ npm run dev
 
 ## 集中验证
 
-- 修改业务或样式后按阶段执行 `npm run typecheck` 和 `npm run build`。从仓库根目录运行 `python backed/tools/verify-ui-browser.py` 可在隔离库检查线上页面。验证单文件下载用 `python backed/tools/verify-offline-browser.py`。浏览器验证依赖本机 Node、Python Playwright、PostgreSQL 工具、已构建的前后端和所需城市底图。
+- 修改业务或样式后按阶段执行 `npm run typecheck` 和 `npm run build`。

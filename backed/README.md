@@ -178,7 +178,6 @@ JSON 接口返回 `{code, message, data}`，`code` 与 HTTP 状态一致，错�
 ## 验证与发布前核对
 
 - 在 `backed` 运行 `mvn verify`。配置 `GUIDEPINS_TEST_DB_URL` 后可执行 PostgreSQL 集成场景，也可用 `.\tools\verify-stage-two.ps1` 创建并回收隔离测试库。
-- 前后端构建完成后，从仓库根目录运行 `python backed/tools/verify-ui-browser.py` 或 `python backed/tools/verify-offline-browser.py`。两者以隔离本地库和临时存储目录验证应用。
 - 已有验证覆盖会话、CSRF、所有者权限、范围请求、图钉 JPEG／PNG 上传及失败回退、旧外链和离线权限。新环境先按[数据库说明](#数据库说明)核对字段，再检查上传引用目录和离线包。
 
 ## 数据库说明

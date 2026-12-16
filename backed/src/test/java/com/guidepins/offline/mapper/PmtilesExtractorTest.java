@@ -50,15 +50,18 @@ public class PmtilesExtractorTest {
 
     public static Path fixture(Path file) throws Exception {
         // 三片瓦片共享同一空 MVT，叶目录使用 gzip。远处高倍瓦片不能进入单点下载。
-        long[] ids = {18590, 4873437245L, 4874000000L};
-        var leaf = new ByteArrayOutputStream(); write(leaf, 3);
+        return fixture(file, 18590, 4873437245L, 4874000000L);
+    }
+
+    public static Path fixture(Path file, long... ids) throws Exception {
+        var leaf = new ByteArrayOutputStream(); write(leaf, ids.length);
         long previous = 0; for (long id : ids) { write(leaf, id - previous); previous = id; }
-        for (int i = 0; i < 3; i++) write(leaf, 1);
-        for (int i = 0; i < 3; i++) write(leaf, 1);
-        for (int i = 0; i < 3; i++) write(leaf, 1);
+        for (int i = 0; i < ids.length; i++) write(leaf, 1);
+        for (int i = 0; i < ids.length; i++) write(leaf, 1);
+        for (int i = 0; i < ids.length; i++) write(leaf, 1);
         byte[] leafBytes = gzip(leaf.toByteArray());
         var root = new ByteArrayOutputStream();
-        for (long value : new long[] {1, 18590, 0, leafBytes.length, 1}) write(root, value);
+        for (long value : new long[] {1, ids[0], 0, leafBytes.length, 1}) write(root, value);
         byte[] rootBytes = gzip(root.toByteArray());
         byte[] bytes = new byte[127 + rootBytes.length + leafBytes.length + 1];
         ByteBuffer header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
