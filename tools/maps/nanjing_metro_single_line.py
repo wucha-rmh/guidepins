@@ -124,33 +124,19 @@ def build(directory):
     print('BUILT 南京单线地铁底图，站点从 z12 起保留。', flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--apply', action='store_true')
-    parser.add_argument('--refresh-manifest', action='store_true', help='重新制包后验证数据边界并更新南京清单')
-    parser.add_argument('--build', action='store_true', help='仅重制南京，修正站点在 z12～15 的尺寸过滤')
-    args = parser.parse_args()
-    directory = ROOT / '城市/320100-南京市'
-    if args.build:
-        build(directory)
-        return
-    if args.refresh_manifest:
-        refresh_manifest(directory)
-        return
-    lines_file = directory / '地铁/lines.geojson'
-    lines = json.loads(lines_file.read_text(encoding='utf-8'))
+def route_candidates(directory, relations):
     services = json.loads((directory / '地铁/routes.json').read_text(encoding='utf-8'))['routes']
-    index = json.loads((ROOT / '原始数据/关系索引.json').read_text(encoding='utf-8'))
-    relations = {route['id']: route for route in index['routes']}
     by_line = collections.defaultdict(list)
-    needed = set()
     for service in services:
         relation = relations[int(service['route_id'].split('/')[1])]
         ways = [member['ref'] for member in relation['members']
                 if member['type'] == 'w' and member['role'] in ('', 'forward', 'backward')]
         by_line[service['line_id']].append((service, ways))
-        needed.update(ways)
+    return by_line
 
+
+def read_tracks(needed):
+    """从本地 OSM 快照读取方向关系引用的实际运营轨道。"""
     class Tracks(osmium.SimpleHandler):
         def __init__(self):
             super().__init__()
@@ -170,6 +156,27 @@ def main():
 
     tracks = Tracks()
     tracks.apply_buffer((ROOT / '原始数据/jiangsu.osm.pbf').read_bytes(), 'pbf', locations=True, idx='flex_mem')
+    return tracks.geometries
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--refresh-manifest', action='store_true', help='重新制包后验证数据边界并更新南京清单')
+    parser.add_argument('--build', action='store_true', help='仅重制南京，修正站点在 z12～15 的尺寸过滤')
+    args = parser.parse_args()
+    directory = ROOT / '城市/320100-南京市'
+    if args.build:
+        build(directory)
+        return
+    if args.refresh_manifest:
+        refresh_manifest(directory)
+        return
+    lines_file = directory / '地铁/lines.geojson'
+    lines = json.loads(lines_file.read_text(encoding='utf-8'))
+    index = json.loads((ROOT / '原始数据/关系索引.json').read_text(encoding='utf-8'))
+    by_line = route_candidates(directory, {route['id']: route for route in index['routes']})
+    tracks = read_tracks({way for candidates in by_line.values() for _, ways in candidates for way in ways})
     boundary_data = json.loads((directory / 'boundary.geojson').read_text(encoding='utf-8'))
     boundary = union_all([shape(feature['geometry']) for feature in boundary_data['features']])
     replacements, report = {}, []
@@ -177,13 +184,13 @@ def main():
         props = feature['properties']
         # 先确保覆盖完整站序，再在相同站数的方向中选源轨道齐全、编号稳定的一条。
         candidates = sorted(by_line[props['line_id']], key=lambda item: (
-            -len(item[0]['station_ids']), sum(way not in tracks.geometries for way in item[1]), item[0]['route_id']))
+            -len(item[0]['station_ids']), sum(way not in tracks for way in item[1]), item[0]['route_id']))
         service, ways = candidates[0]
-        missing = [way for way in ways if way not in tracks.geometries]
+        missing = [way for way in ways if way not in tracks]
         if missing and props.get('track_completeness') != 'source_partial':
             raise RuntimeError(f"{props['name']}选中方向缺少轨道，停止替换：{missing}")
         # 原始交付已标记部分缺失的线路保留真实缺口，不能凭站点位置补造轨道。
-        geometry = line_merge(union_all([tracks.geometries[way] for way in ways if way in tracks.geometries]))
+        geometry = line_merge(union_all([tracks[way] for way in ways if way in tracks]))
         parts = line_parts(geometry.intersection(boundary))
         if not parts:
             raise RuntimeError(f"{props['name']}裁剪后没有轨道，停止替换")

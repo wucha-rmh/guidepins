@@ -9,6 +9,9 @@ target/
 *.class
 .m2/
 
+# 后端本地测试
+/backed/src/test/
+
 # 本地环境配置和日志
 .env
 .env.*
