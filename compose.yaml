@@ -55,6 +55,8 @@ services:
     build:
       context: .
       target: agent
+      args:
+        GUIDEPINS_PIP_INDEX_URL: "${GUIDEPINS_PIP_INDEX_URL:-https://pypi.org/simple}"
     environment:
       <<: *database-settings
       DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:?请设置 DEEPSEEK_API_KEY}"
